@@ -1,2 +1,5 @@
 scipy
 seaborn
+openskill==5.1.0
+polars
+-r laserforce_ranking/requirements.txt
