@@ -2,6 +2,11 @@ import sys
 import os
 import types
 import django
+from models.base import BaseModel, ControlModel
+from models.encounter import EncounterPlackettLuceModel, EncounterBradleyTerry, EncounterThurstoneMosteller
+from models.openskill import PlackettLuceModel, BradleyTerryModel, ThurstoneMostellerModel
+import logging
+logging.disable()
 
 # set up submodule
 
@@ -17,118 +22,111 @@ if inner_folder not in sys.path:
 os.environ.setdefault("DJANGO_SETTINGS_MODULE", "laserforce_ranking.settings")
 django.setup()
 
-
-from laserforce_ranking.rating import BETA, KAPPA, TAU, FEED, SM5_HIT_WEIGHT_MU, SM5_HIT_WEIGHT_SIGMA, SM5_HIT_MEDIC_WEIGHT_MU, SM5_HIT_MEDIC_WEIGHT_SIGMA, SM5_MISSILE_WEIGHT_MU, SM5_MISSILE_WEIGHT_SIGMA, SM5_MISSILE_MEDIC_WEIGHT_MU, SM5_MISSILE_MEDIC_WEIGHT_SIGMA
-from scipy.optimize import minimize
+from laserforce_ranking.rating import BETA, KAPPA, TAU, SM5_HIT_WEIGHT_MU, SM5_HIT_WEIGHT_SIGMA, SM5_HIT_MEDIC_WEIGHT_MU, SM5_HIT_MEDIC_WEIGHT_SIGMA, SM5_MISSILE_WEIGHT_MU, SM5_MISSILE_WEIGHT_SIGMA, SM5_MISSILE_MEDIC_WEIGHT_MU, SM5_MISSILE_MEDIC_WEIGHT_SIGMA
+import scipy.optimize
 from laserforce_ranking.models import SM5Game
+from asgiref.sync import async_to_sync
 import random
 import seaborn as sns
+import matplotlib
+matplotlib.use("TkAgg")
 import matplotlib.pyplot as plt
 import matplotlib.ticker as mtick
-import polars as pl
 import math
-
-"""
-Random sample a % of games from a single site, sorted by date played.
-
-(we don't want all games to be checked for performance reasons)
-
-This sample should be used for all tests of model performane.
-"""
-
-# get the sample
-
-sample_rate = 0.5
-
-n = int(SM5Game.objects.filter(site_id="4-43").count() * sample_rate)
-
-dataset = SM5Game.objects.filter(site_id="4-43").order_by("start_time")
-
-sample = random.sample(list(dataset), n)
+import csv
+from data import load_dataset, save_dataset
+import time
 
 
-def model_performance(
-        BETA: float, KAPPA: float, TAU: float, FEED: float,
-        SM5_HIT_WEIGHT_MU: float, SM5_HIT_WEIGHT_SIGMA,
-        SM5_HIT_MEDIC_WEIGHT_MU: float, SM5_HIT_MEDIC_WEIGHT_SIGMA: float,
-        SM5_MISSILE_WEIGHT_MU: float, SM5_MISSILE_WEIGHT_SIGMA: float,
-        SM5_MISSILE_MEDIC_WEIGHT_MU: float, SM5_MISSILE_MEDIC_WEIGHT_SIGMA: float
-    ):
-    """
-    Function that measures the performance of the rating model
-    by comparing model predictions to actual results.
-
-    returns a NEGATIVE float percentage, where a lower (more negative) value indicates better performance.
-    (the negative is used because the optimization function minimizes the value, so we want to minimize the error)
-
-    when used as a positive percentage, a value of 100% (1.00) would indicate perfect predictions.
-    """
-
-    fitness = 0.0
-
-    # set up model and parameters
-
-    # loop through the sample of games and rate each game,
-    # while keeping track of player's ratings
-    # use what the model's learned this far to predict the outcome.
-
-    # then compare that to the actual outcome and update the fitness score accordingly.
-    # (fitness score is impacted by how far off the model's prediction was from the actual outcome)
-
-    return -(1 / (1 + math.exp(BETA)))
-
-history = []
-
-def callback(xk):
-    # get values back into variables
-
-    params = {
-        "BETA": xk[0],
-        "KAPPA": xk[1],
-        "TAU": xk[2],
-        "FEED": xk[3],
-        "SM5_HIT_WEIGHT_MU": xk[4],
-        "SM5_HIT_WEIGHT_SIGMA": xk[5],
-        "SM5_HIT_MEDIC_WEIGHT_MU": xk[6],
-        "SM5_HIT_MEDIC_WEIGHT_SIGMA": xk[7],
-        "SM5_MISSILE_WEIGHT_MU": xk[8],
-        "SM5_MISSILE_WEIGHT_SIGMA": xk[9],
-        "SM5_MISSILE_MEDIC_WEIGHT_MU": xk[10],
-        "SM5_MISSILE_MEDIC_WEIGHT_SIGMA": xk[11]
-    }
-
-    value = model_performance(**params)*-1
-
-    history.append(value)
-
-    ax.clear()
-
-    sns.lineplot(x=range(len(history)), y=history, ax=ax, color="blue")
-
-    ax.set_title("Model Performance Over Time")
-    ax.set_xlabel("Iteration")
-    ax.set_ylabel("Model Accuracy (higher is better)")
-
-    # set value formatting to percentage
-
-    ax.yaxis.set_major_formatter(mtick.PercentFormatter(xmax=1.0, decimals=1))
-
-    plt.draw()
-    plt.pause(0.1)
+dataset_name = "loveland_recent6m"
+dataset = load_dataset(f"datasets/{dataset_name}.pkl")
 
 plt.ion()
 
 sns.set_theme(style="darkgrid")
 fig, ax = plt.subplots(figsize=(8, 5))
 
+
+
+param_names = [
+    "BETA",
+    "KAPPA",
+    "TAU",
+    "SM5_HIT_WEIGHT_MU",
+    "SM5_HIT_WEIGHT_SIGMA",
+    "SM5_HIT_MEDIC_WEIGHT_MU",
+    "SM5_HIT_MEDIC_WEIGHT_SIGMA",
+    "SM5_MISSILE_WEIGHT_MU",
+    "SM5_MISSILE_WEIGHT_SIGMA",
+    "SM5_MISSILE_MEDIC_WEIGHT_MU",
+    "SM5_MISSILE_MEDIC_WEIGHT_SIGMA"
+]
+
+history = []
+last_iter_t = time.time()
+last_value = None
+value_unchanged_count = 0
+
+def callback(xk, perf, param_names, plot: bool = False):
+    global history, last_iter_t, last_value, value_unchanged_count
+
+    model_name = perf.__self__.__name__.split('.')[0]
+
+    # name of model
+    csv_name = f"results/{model_name.lower()}_{dataset_name}_history.csv"
+
+    # get values back into variables
+    params = {k: v for k, v in zip(param_names, xk)}
+
+    value = perf(dataset, **params)
+
+    if last_value and math.isclose(value, last_value, rel_tol=1e-6):
+        value_unchanged_count += 1
+
+        if value_unchanged_count >= len(param_names) * 2:
+            print(f"Value unchanged for {value_unchanged_count} iterations, stopping optimization.")
+        return
+
+    value_unchanged_count = 0
+    last_value = value
+
+    print(f"Callback called with parameters: {xk}")
+    print(f"Time since last iteration: {time.time() - last_iter_t:.2f} seconds")
+    last_iter_t = time.time()
+
+    # write to csv file
+    with open(csv_name, mode="a", newline="") as file:
+        writer = csv.writer(file)
+        writer.writerow([value] + list(params.values()))
+
+
+    history.append(value)
+
+    if plot:
+        draw_plot(model_name)
+
+def draw_plot(model_name: str = "Model"):
+    ax.clear()
+
+    sns.lineplot(x=range(len(history)), y=history, ax=ax, color="blue")
+
+    ax.set_title(f"{model_name} Optimization History (Lower is Better)")
+    ax.set_xlabel("Iteration")
+    ax.set_ylabel("Model Error (Brier Score)")
+
+    
+    ax.yaxis.set_major_formatter(mtick.FormatStrFormatter('%.4f'))
+
+    plt.draw()
+    plt.pause(0.5)
+
 # these are the initial guesses for the parameters, which will be optimized by the minimize function.
 # these were either taken (or slightly modified) from trueskills default model parameters
 # or optimized manually by looking at ranking accuracy or by guessing
-variable_guess = [
+encounter_guess = [
     BETA,
     KAPPA,
     TAU,
-    FEED,
     SM5_HIT_WEIGHT_MU,
     SM5_HIT_WEIGHT_SIGMA,
     SM5_HIT_MEDIC_WEIGHT_MU,
@@ -137,18 +135,71 @@ variable_guess = [
     SM5_MISSILE_WEIGHT_SIGMA,
     SM5_MISSILE_MEDIC_WEIGHT_MU,
     SM5_MISSILE_MEDIC_WEIGHT_SIGMA
+] # brier: 0.2220, accuracy: 0.7490
+
+
+encounter_bounds = [
+    (0, math.inf), # BETA
+    (0, math.inf), # KAPPA
+    (0, math.inf), # TAU
+    (0, math.inf), # SM5_HIT_WEIGHT_MU
+    (0, math.inf), # SM5_HIT_WEIGHT_SIGMA
+    (0, math.inf), # SM5_HIT_MEDIC_WEIGHT_MU
+    (0, math.inf), # SM5_HIT_MEDIC_WEIGHT_SIGMA
+    (0, math.inf), # SM5_MISSILE_WEIGHT_MU
+    (0, math.inf), # SM5_MISSILE_WEIGHT_SIGMA
+    (0, math.inf), # SM5_MISSILE_MEDIC_WEIGHT_MU
+    (0, math.inf)  # SM5_MISSILE_MEDIC_WEIGHT_SIGMA
 ]
 
-a = minimize(
-    lambda x: model_performance(*x),
-    variable_guess,
-    method='Nelder-Mead',
-    options={'disp': True, 'maxiter': 50},
-    callback=callback
-)
-print(a)
+def optimize_model(model: BaseModel, dataset: list, variable_guess: list, bounds: list, param_names: list, plot: bool = False):
+    global history
+    csv_name = f"results/{model.__name__.lower()}_{dataset_name}_history.csv"
+
+    if not os.path.exists(csv_name):
+        os.makedirs(os.path.dirname(csv_name), exist_ok=True)
+        with open(csv_name, mode="w", newline="") as file:
+            writer = csv.writer(file)
+            writer.writerow(["Model Error (Brier Score)"] + param_names)
+
+    history = []
+
+    # import history from csv (first value of each row is the model performance score)
+
+    with open(csv_name, mode="r") as file:
+        reader = csv.reader(file)
+        rows = list(reader)
+        for row in rows[1:]: # skip header
+            if len(row) > 0:
+                history.append(float(row[0]))
+
+        if len(rows) > 1:
+            variable_guess = [float(x) for x in rows[-1][1:]]
+            print(f"Starting from last best parameters: {variable_guess}")
+            if plot:
+                draw_plot()
+        else:
+            print(f"No previous parameters found, starting from default parameters: {variable_guess}")
+
+    output = scipy.optimize.minimize(
+        lambda x: model.model_performance(dataset, *x),
+        variable_guess,
+        method="Nelder-Mead",
+        options={"maxiter": 500},
+        callback=lambda xk: callback(xk, model.model_performance, param_names, plot),
+        bounds=bounds
+    )
+    print(output)
+
+    if plot:
+        plt.ioff()
+        plt.show()
 
 
+def main():
+    #optimize_model(ControlModel, dataset, [0], [(-1, 1)], ["x"], plot=True)
+    #optimize_model(TMPart, dataset, encounter_guess[:3], encounter_bounds[:3], param_names[:3], plot=True)
+    optimize_model(EncounterPlackettLuceModel, dataset, encounter_guess, encounter_bounds, param_names, plot=False)
 
-plt.ioff()
-plt.show() 
+if __name__ == "__main__":
+    main()

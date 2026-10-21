@@ -1,16 +1,16 @@
 from models.base import BaseModel
-from laserforce_ranking.models import SM5Game
+from data import GameData
 from typing import Tuple
 
 # rates games purely using MVP points (control)
 class MVPModel(BaseModel):
-    def rate(self, game: SM5Game) -> None:
+    def rate(self, game: GameData) -> None:
         """
         Abstract method to rate a game and update player ratings based on the outcome of the game.
         """
         pass
 
-    def predict(self, game: SM5Game) -> Tuple[float, float]:
+    def predict(self, game: GameData) -> Tuple[float, float]:
         """
         Abstract method to predict the outcome of a game based on player ratings.
 
