@@ -117,7 +117,7 @@ class EncounterOpenSkillModel(OpenSkillModel):
             # weights
 
             # don't penalize medics extra just for being medic
-            if IntRole(encounter.target_role) == IntRole.MEDIC:
+            if encounter.target_role and IntRole(encounter.target_role) == IntRole.MEDIC:
                 weight_mu = hit_mu
                 weight_sigma = hit_sigma
 

@@ -1,6 +1,7 @@
 from dataclasses import dataclass
 from asgiref.sync import async_to_sync
 from typing import TYPE_CHECKING
+import pickle
 
 if TYPE_CHECKING:
     from laserforce_ranking.models import SM5Game
@@ -65,13 +66,11 @@ def load_game_data(game: "SM5Game") -> GameData:
     )
 
 def save_dataset(games: list[SM5Game], filename: str) -> None:
-    import pickle
     dataset = [load_game_data(game) for game in games]
     with open(filename, 'wb') as f:
         pickle.dump(dataset, f)
 
 def load_dataset(filename: str) -> list[GameData]:
-    import pickle
     with open(filename, 'rb') as f:
         dataset = pickle.load(f)
     return dataset

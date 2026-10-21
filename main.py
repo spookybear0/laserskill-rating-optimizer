@@ -24,9 +24,6 @@ django.setup()
 
 from laserforce_ranking.rating import BETA, KAPPA, TAU, SM5_HIT_WEIGHT_MU, SM5_HIT_WEIGHT_SIGMA, SM5_HIT_MEDIC_WEIGHT_MU, SM5_HIT_MEDIC_WEIGHT_SIGMA, SM5_MISSILE_WEIGHT_MU, SM5_MISSILE_WEIGHT_SIGMA, SM5_MISSILE_MEDIC_WEIGHT_MU, SM5_MISSILE_MEDIC_WEIGHT_SIGMA
 import scipy.optimize
-from laserforce_ranking.models import SM5Game
-from asgiref.sync import async_to_sync
-import random
 import seaborn as sns
 import matplotlib
 matplotlib.use("TkAgg")
@@ -199,6 +196,8 @@ def optimize_model(model: BaseModel, dataset: list, variable_guess: list, bounds
 def main():
     #optimize_model(ControlModel, dataset, [0], [(-1, 1)], ["x"], plot=True)
     #optimize_model(TMPart, dataset, encounter_guess[:3], encounter_bounds[:3], param_names[:3], plot=True)
+    #encounter_guess = [5.937271206966615,0.00011056740693882609,0.04525675598138701,0.024981397649725824,0.011071059175776322,0.0630063294062375,0.006851733723855686,0.04667632890468193,0.0006741263810145885,0.1400563896707604,0.013359352142931744]
+    #EncounterPlackettLuceModel.model_performance(dataset, *encounter_guess) # 0.2192 -> 0.2177
     optimize_model(EncounterPlackettLuceModel, dataset, encounter_guess, encounter_bounds, param_names, plot=False)
 
 if __name__ == "__main__":

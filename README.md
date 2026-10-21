@@ -1,4 +1,66 @@
 # Laserforce Rating Optimizer
+
+Command line interface to optimize and compare models that assign ratings to players of Laserforce laser tag to predict future game outcomes.
+
+## Project Info
+
+The goal of this project is to find the model that most accurately predicts the winner of future games based on past data. When choosing an algorithm we will also consider the tradeoff between performance and accuracy. Choosing the right dataset for optimization is important for efficiency and avoiding overfitting. This project can be generalized to any model and dataset for any use case.
+
+<!--##Results (Brier Skill Score)-->
+
+## Models
+
+### Control
+
+The control model serves as a baseline and always predict any team, in a game of two teams, to have a 50% chance of winning. Any model we use must be more accurate than this model to be worth using.
+
+<!--### MVP-->
+
+### OpenSkill
+
+OpenSkill is an open-source implementation of Microsoft's [TrueSkill](https://trueskill.org/) algorithm. OpenSkill provides three models: PlackettLuce, BradleyTerry, and ThurstoneMosteller. Partial models are also provided, but since competitive Space Marines 5 only has two teams, they are equivalent.
+
+This family of models only considers the overall outcome of the game, taking a list of teams (containing a list of players) and the winner as the input. Some variations of the model can consider per-player weights and win margins. For this project we will not consider these features. OpenSkill models have parameters for how luck based the game is and how much a player's skill changes between games.
+
+### Encounter-Based (Modified OpenSkill)
+
+The encounter-based models use OpenSkill as a backend, but also considers every "encounter" in the game. An encounter consists of an event such as a zap or a missile. More complicated encounters can be used but need to be a proven metric that contributes to game wins. Using encounters is a way to measure player's skill independent of their team's performance. For each encounter, the "winner" of it gains rating and the "loser" loses rating depending on the difference of the player's ratings.
+
+## Tech Stack
+
+* [Python 3.14](https://www.python.org/downloads/release/python-3149/)
+* [SciPy](https://github.com/scipy/scipy) - Optimization algorithms
+* [OpenSkill](https://github.com/vivekjoshy/openskill.py) - Base rating system
+* [Seaborn](https://github.com/mwaskom/seaborn) - Plotting
+
+## Installation
+
+* Clone repository
+* Initialize submodules
+
+    ```bash
+    git submodule update --init --recursive
+    ```
+* Install Python >= 3.14
+* Create a virtual environment (optional)
+
+    ```bash
+    python -m venv .venv
+    ```
+* Install dependencies
+
+    ```bash
+    pip install -r requirements.txt
+    ```
+* Run program
+
+    ```bash
+    python main.py (arguments)
+    ```
+
+<!--## Usage-->
+
+<!--## Specification>
  
 <!--
 Using scipy.optimize.minimize
@@ -16,4 +78,5 @@ Considerations:
       we also try multiple models?
     * rewrite research paper showing model comparison and training
     * compare speed between models
+    * Use openskill weight/win margin feature as another model to compare with
 -->
