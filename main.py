@@ -5,6 +5,7 @@ import django
 from models.base import BaseModel, ControlModel
 from models.encounter import EncounterPlackettLuceModel, EncounterBradleyTerry, EncounterThurstoneMosteller
 from models.openskill import PlackettLuceModel, BradleyTerryModel, ThurstoneMostellerModel
+import click
 import logging
 logging.disable()
 
@@ -32,18 +33,9 @@ import matplotlib.ticker as mtick
 import math
 import csv
 from data import load_dataset, save_dataset
+from collections import OrderedDict
+from typing import Optional
 import time
-
-
-dataset_name = "loveland_recent6m"
-dataset = load_dataset(f"datasets/{dataset_name}.pkl")
-
-plt.ion()
-
-sns.set_theme(style="darkgrid")
-fig, ax = plt.subplots(figsize=(8, 5))
-
-
 
 param_names = [
     "BETA",
@@ -62,9 +54,8 @@ param_names = [
 history = []
 last_iter_t = time.time()
 last_value = None
-value_unchanged_count = 0
 
-def callback(xk, perf, param_names, plot: bool = False):
+def callback(xk, perf, param_names, dataset, dataset_name, plot: bool = False):
     global history, last_iter_t, last_value, value_unchanged_count
 
     model_name = perf.__self__.__name__.split('.')[0]
@@ -78,10 +69,7 @@ def callback(xk, perf, param_names, plot: bool = False):
     value = perf(dataset, **params)
 
     if last_value and math.isclose(value, last_value, rel_tol=1e-6):
-        value_unchanged_count += 1
-
-        if value_unchanged_count >= len(param_names) * 2:
-            print(f"Value unchanged for {value_unchanged_count} iterations, stopping optimization.")
+        # ignore this callback if the value hasn't changed significantly
         return
 
     value_unchanged_count = 0
@@ -103,16 +91,63 @@ def callback(xk, perf, param_names, plot: bool = False):
         draw_plot(model_name)
 
 def draw_plot(model_name: str = "Model"):
+    global history
+
+    sns.set_theme(style="dark", context="talk")
+
+    fig, ax = plt.gcf(), plt.gca()
+    history = [1 - x / 0.25 for x in history]
+    
     ax.clear()
 
-    sns.lineplot(x=range(len(history)), y=history, ax=ax, color="blue")
+    sns.set_theme(style="darkgrid", context="talk", rc={
+        "figure.facecolor": "#000000", # Outside border color
+        "axes.facecolor": "#000000",   # Grid background color
+        "grid.color": "#FFFFFF",       # Grid lines
+        "text.color": "white",
+        "axes.labelcolor": "white",
+        "xtick.color": "white",
+        "ytick.color": "white"
+    })
 
-    ax.set_title(f"{model_name} Optimization History (Lower is Better)")
+    # 6. Apply background overrides directly to existing fig/ax (safeguard for plt.gcf/gca)
+    fig.set_facecolor("#000000")
+    ax.set_facecolor("#000000")
+
+    # set text color to white for all text elements in the plot
+
+    for text in ax.texts:
+        text.set_color("white")
+
+    for text in fig.texts:
+        text.set_color("white")
+
+    # title text color
+
+    ax.title.set_color("white")
+
+    # axis label color
+
+    ax.xaxis.label.set_color("white")
+    ax.yaxis.label.set_color("white")
+
+    # grid line color
+
+    ax.grid(color="#FFFFFF", linestyle="-", linewidth=0.5, alpha=0.5)
+
+    sns.lineplot(
+        x=range(len(history)),
+        y=history,
+        ax=ax,
+        color="#5da4f8",
+        linewidth=4
+    )
+
+    ax.set_title(f"{model_name} Optimization History")
     ax.set_xlabel("Iteration")
-    ax.set_ylabel("Model Error (Brier Score)")
+    ax.set_ylabel("Brier Skill Score (Higher is Better)")
 
-    
-    ax.yaxis.set_major_formatter(mtick.FormatStrFormatter('%.4f'))
+    ax.yaxis.set_major_formatter(mtick.PercentFormatter(xmax=1.0))
 
     plt.draw()
     plt.pause(0.5)
@@ -132,8 +167,7 @@ encounter_guess = [
     SM5_MISSILE_WEIGHT_SIGMA,
     SM5_MISSILE_MEDIC_WEIGHT_MU,
     SM5_MISSILE_MEDIC_WEIGHT_SIGMA
-] # brier: 0.2220, accuracy: 0.7490
-
+]
 
 encounter_bounds = [
     (0, math.inf), # BETA
@@ -149,8 +183,12 @@ encounter_bounds = [
     (0, math.inf)  # SM5_MISSILE_MEDIC_WEIGHT_SIGMA
 ]
 
-def optimize_model(model: BaseModel, dataset: list, variable_guess: list, bounds: list, param_names: list, plot: bool = False):
+def optimize_model(model: BaseModel, dataset: list, dataset_name: str, variable_guess: list, bounds: list, param_names: list, max_iter: int, plot: bool = False):
     global history
+
+    ax, fig = plt.subplots(figsize=(8, 5))
+    plt.ion()
+
     csv_name = f"results/{model.__name__.lower()}_{dataset_name}_history.csv"
 
     if not os.path.exists(csv_name):
@@ -182,8 +220,8 @@ def optimize_model(model: BaseModel, dataset: list, variable_guess: list, bounds
         lambda x: model.model_performance(dataset, *x),
         variable_guess,
         method="Nelder-Mead",
-        options={"maxiter": 500},
-        callback=lambda xk: callback(xk, model.model_performance, param_names, plot),
+        options={"maxiter": max_iter},
+        callback=lambda xk: callback(xk, model.model_performance, param_names, dataset, dataset_name, plot),
         bounds=bounds
     )
     print(output)
@@ -192,13 +230,119 @@ def optimize_model(model: BaseModel, dataset: list, variable_guess: list, bounds
         plt.ioff()
         plt.show()
 
+@click.group("rating_optimizer")
+def cli():
+    pass
 
-def main():
-    #optimize_model(ControlModel, dataset, [0], [(-1, 1)], ["x"], plot=True)
-    #optimize_model(TMPart, dataset, encounter_guess[:3], encounter_bounds[:3], param_names[:3], plot=True)
-    #encounter_guess = [5.937271206966615,0.00011056740693882609,0.04525675598138701,0.024981397649725824,0.011071059175776322,0.0630063294062375,0.006851733723855686,0.04667632890468193,0.0006741263810145885,0.1400563896707604,0.013359352142931744]
-    #EncounterPlackettLuceModel.model_performance(dataset, *encounter_guess) # 0.2192 -> 0.2177
-    optimize_model(EncounterPlackettLuceModel, dataset, encounter_guess, encounter_bounds, param_names, plot=False)
+@cli.command("optimize")
+@click.option("--model", type=click.Choice(["control", "encounter_pl", "encounter_bt", "encounter_tm", "openskill_pl", "openskill_bt", "openskill_tm"]), default="encounter_pl")
+@click.option("--plot", is_flag=True, default=True, help="Plot optimization history")
+@click.option("--dataset", default="loveland_recent6m", help="Dataset to use for optimization, located at datasets/{dataset}.pkl")
+@click.option("--max_iter", default=100, help="Maximum number of iterations for optimization")
+def optimize_command(model: str, plot: bool, dataset: str, max_iter: int = 100):
+    if plot:
+        plt.ion()
+        sns.set_theme(style="darkgrid")
+
+    dataset_name = dataset
+    click.echo(f"Optimizing model {model} using dataset {dataset_name}")
+
+    dataset = load_dataset(f"datasets/{dataset_name}.pkl")
+
+    click.echo(f"Loaded dataset {dataset_name} with {len(dataset)} games")
+
+    if model == "control":
+        optimize_model(ControlModel, dataset, dataset_name, [0], [(-1, 1)], ["x"], max_iter, plot=plot)
+    elif model in ["encounter_pl", "encounter_bt", "encounter_tm"]:
+        if model == "encounter_pl":
+            model_class = EncounterPlackettLuceModel
+        elif model == "encounter_bt":
+            model_class = EncounterBradleyTerry
+        elif model == "encounter_tm":
+            model_class = EncounterThurstoneMosteller
+
+        optimize_model(model_class, dataset, dataset_name, encounter_guess, encounter_bounds, param_names, max_iter, plot=plot)
+    elif model in ["openskill_pl", "openskill_bt", "openskill_tm"]:
+        if model == "openskill_pl":
+            model_class = PlackettLuceModel
+        elif model == "openskill_bt":
+            model_class = BradleyTerryModel
+        elif model == "openskill_tm":
+            model_class = ThurstoneMostellerModel
+
+        optimize_model(model_class, dataset, dataset_name, encounter_guess[:3], encounter_bounds[:3], param_names[:3], max_iter, plot=plot)
+
+@cli.command("save_dataset")
+@click.option("--name", help="Name of the dataset to save, will be saved as datasets/{name}.pkl")
+@click.option("--site_id", default=None, help="Filter games by site_id")
+@click.option("--start_time", default=None, help="Filter games by start_time (YYYY-MM-DD)")
+@click.option("--end_time", default=None, help="Filter games by end_time (YYYY-MM-DD)")
+def save_dataset_command(name: str, site_id: Optional[str], start_time: Optional[str], end_time: Optional[str]):
+    from laserforce_ranking.models import SM5Game
+
+    games = SM5Game.objects.filter(ranked=True).order_by("start_time")
+
+    if site_id:
+        games = games.filter(site_id=site_id)
+
+    if start_time:
+        games = games.filter(start_time__gte=start_time)
+    
+    if end_time:
+        games = games.filter(start_time__lte=end_time)
+
+    save_dataset(f"datasets/{name}.pkl", games)
+    
+    click.echo(f"Saved dataset {name} with {games.count()} games to datasets/{name}.pkl")
+
+@cli.command("compare")
+@click.option("--dataset", default="loveland_recent6m", help="Dataset to use for comparison, located at datasets/{dataset}.pkl")
+def compare_command(dataset: str):
+    sns.set_theme("talk", "darkgrid")
+    plt.style.use("dark_background")
+
+    click.echo(f"Comparing models using dataset {dataset}")
+
+    # for file in results/
+
+    results = OrderedDict()
+
+    for file in os.listdir("results"):
+        if file.endswith(f"{dataset}_history.csv"):
+            model_name = file.split("_")[0].removesuffix("model")
+            with open(f"results/{file}", mode="r") as f:
+                reader = csv.reader(f)
+                rows = list(reader)
+                if len(rows) > 1:
+                    # last row is the best parameters, first value is the model performance score
+                    score = 1 - float(rows[-1][0])/0.25
+                    results[model_name] = score
+
+    results = OrderedDict(sorted(results.items(), key=lambda x: x[1], reverse=True))
+
+    # plot results in a bar chart
+
+    fig, ax = plt.subplots(figsize=(11, 6))
+
+    sns.barplot(
+        y=list(results.keys()),
+        x=list(results.values()),
+        ax=ax,
+        palette="viridis",
+        hue=list(results.keys()),
+        dodge=False
+    )
+
+    ax.set_title(f"Model Performance Comparison on {dataset}")
+
+    ax.set_ylabel("Model")
+    ax.set_xlabel("Brier Skill Score (Higher is Better)")
+
+    ax.xaxis.set_major_formatter(mtick.PercentFormatter(xmax=1.0))
+
+    plt.tight_layout()
+
+    plt.show()
 
 if __name__ == "__main__":
-    main()
+    cli()

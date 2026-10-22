@@ -49,9 +49,7 @@ def load_game_data(game: "SM5Game") -> GameData:
     
     team1_ids = tuple(entity.entity_id for entity in entity_starts.values() if entity.team.color_name == teams[0].color_name)
     team2_ids = tuple(entity.entity_id for entity in entity_starts.values() if entity.team.color_name == teams[1].color_name)
-
-    print(f"Loaded game data for game {game.id}: team1_ids={team1_ids}, team2_ids={team2_ids}, encounters={len(encounters)}")
-
+    
     return GameData(
         game_id=game.id,
         site_id=game.site.id,

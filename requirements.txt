@@ -1,3 +1,4 @@
 scipy
 seaborn
+click
 -r laserforce_ranking/requirements.txt
