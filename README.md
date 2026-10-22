@@ -6,7 +6,10 @@ Command line interface to optimize and compare models that assign ratings to pla
 
 The goal of this project is to find the model that most accurately predicts the winner of future games based on past data. When choosing an algorithm we will also consider the tradeoff between performance and accuracy. Choosing the right dataset for optimization is important for efficiency and avoiding overfitting. This project can be generalized to any model and dataset for any use case.
 
-<!--##Results (Brier Skill Score)-->
+## Example Results (Brier Skill Score)
+
+![](docs/img/mvp_model_optimization_history.png)
+![](docs/img/mvp_model_comparison.png)
 
 ## Models
 
