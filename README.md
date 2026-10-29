@@ -1,3 +1,5 @@
+![build](https://github.com/ucsb-cscs1l-f26/chloe-rating-optimizer/actions/workflows/python-build.yml/badge.svg)
+
 # Laserforce Rating Optimizer
 
 Command line interface to optimize and compare models that assign ratings to players of Laserforce laser tag to predict future game outcomes.
