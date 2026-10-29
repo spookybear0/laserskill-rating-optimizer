@@ -8,10 +8,14 @@ Command line interface to optimize and compare models that assign ratings to pla
 
 The goal of this project is to find the model that most accurately predicts the winner of future games based on past data. When choosing an algorithm we will also consider the tradeoff between performance and accuracy. Choosing the right dataset for optimization is important for efficiency and avoiding overfitting. This project can be generalized to any model and dataset for any use case.
 
+## Motivation
+
+To find the best possible model for [Laserforce Ranking](https://github.com/spookybear0/laserforce_ranking) to improve it's goal of finding players accurate skill for the purpose of predicting future game outcomes and team building. This project allows me to test and compare new and existing models automatically.
+
 ## Example Results (Brier Skill Score)
 
-![](docs/img/mvp_model_optimization_history.png)
 ![](docs/img/model_comparison.png)
+![](docs/img/mvp_model_optimization_history.png)
 
 ## Models
 
@@ -20,6 +24,7 @@ The goal of this project is to find the model that most accurately predicts the 
 The control model serves as a baseline and always predict any team, in a game of two teams, to have a 50% chance of winning. Any model we use must be more accurate than this model to be worth using.
 
 <!--### MVP-->
+<!--### (other new models)>-->
 
 ### OpenSkill
 
@@ -63,7 +68,50 @@ The encounter-based models use OpenSkill as a backend, but also considers every 
     python main.py (arguments)
     ```
 
-<!--## Usage-->
+## Usage
+
+### Save Dataset
+
+* main.py save_dataset [options]
+
+* **Options**
+  * --name TEXT (Name of the dataset to save, will be saved as datasets/{name}.pkl)
+
+  * --site_id TEXT (Filter games by site_id)
+
+  * --start_time TEXT (Filter games by start_time (YYYY-MM-DD))
+
+  * --end_time TEXT (Filter games by end_time (YYYY-MM-DD))
+
+### Optimize
+
+* main.py optimize [options]
+
+* **Description**
+  * Optimizes 
+
+* **Options**
+  * --model [control|encounter_pl|encounter_bt|encounter_tm|openskill_pl|openskill_bt|openskill_tm]
+
+  * --plot (Flag, Plot optimization history)
+
+  * --dataset TEXT (Dataset to use for optimization, located at datasets/{dataset}.pkl)
+
+  * --max_iter INTEGER (Maximum number of iterations for optimization)
+
+### Compare
+
+* main.py compare [options]
+
+* **Description**
+  * Generates a plot comparing previously optimized models to their non optimized versions, and to each other.
+  * Takes in which dataset the models were optimized on and the dataset to compare them with
+    * This is useful for performance reasons, when you want to train on a smaller dataset
+
+* **Options**
+  * --dataset TEXT (Dataset to use for comparison, located at datasets/{dataset}.pkl)
+  
+  * --param_dataset TEXT (Dataset to use for getting most recent parameters for each model, located at datasets/{param_dataset}.pkl)
 
 <!--## Specification>
  
