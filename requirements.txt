@@ -1,4 +1,7 @@
 scipy
+scipy-stubs
 seaborn
 click
+pandas
+pandas-stubs
 -r laserforce_ranking/requirements.txt

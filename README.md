@@ -1,6 +1,6 @@
-![build](https://github.com/ucsb-cscs1l-f26/chloe-rating-optimizer/actions/workflows/python-build.yml/badge.svg)
-
 # Laserforce Rating Optimizer
+
+![build](https://github.com/ucsb-cscs1l-f26/chloe-rating-optimizer/actions/workflows/python-build.yml/badge.svg)
 
 Command line interface to optimize and compare models that assign ratings to players of Laserforce laser tag to predict future game outcomes.
 
@@ -11,7 +11,7 @@ The goal of this project is to find the model that most accurately predicts the 
 ## Example Results (Brier Skill Score)
 
 ![](docs/img/mvp_model_optimization_history.png)
-![](docs/img/mvp_model_comparison.png)
+![](docs/img/model_comparison.png)
 
 ## Models
 
