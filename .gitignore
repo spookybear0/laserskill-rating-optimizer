@@ -160,4 +160,4 @@ cython_debug/
 #.idea/
 
 datasets/*.pkl
-results/*_history.csv
+results/*

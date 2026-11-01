@@ -1,5 +1,4 @@
-scipy
-scipy-stubs
+optuna
 seaborn
 click
 pandas

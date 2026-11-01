@@ -4,11 +4,9 @@ from openskill.models.weng_lin import PlackettLuce, PlackettLuceRating, \
                                       ThurstoneMostellerFull, ThurstoneMostellerFullRating, \
                                       ThurstoneMostellerPart, ThurstoneMostellerPartRating
 from models.base import BaseModel
-from abc import ABC
-from typing import TYPE_CHECKING
-from asgiref.sync import async_to_sync
 from data import GameData
 import time
+import optuna
 
 
 # general model for using any openskill model
@@ -18,13 +16,12 @@ class OpenSkillModel(BaseModel):
     # openskill model rating
     rating: type
 
-    def __init__(self, beta: float, kappa: float, tau: float):
+    def __init__(self, beta: float, tau: float):
         from laserforce_ranking.rating import BLANK_RATING_PER_SITE
         from collections import defaultdict
         from copy import deepcopy
 
         self.BETA = beta
-        self.KAPPA = kappa
         self.TAU = tau
 
         # entity_id: rating_dict
@@ -32,7 +29,7 @@ class OpenSkillModel(BaseModel):
             "global": deepcopy(BLANK_RATING_PER_SITE),
         })
 
-        self.model = self.model(beta=self.BETA, kappa=self.KAPPA, tau=self.TAU)
+        self.model = self.model(beta=self.BETA, tau=self.TAU)
 
     def rate(self, game: GameData) -> None:
         team1 = []
@@ -88,8 +85,7 @@ class OpenSkillModel(BaseModel):
     
     @classmethod
     def model_performance(
-        cls, dataset: list[GameData],
-        BETA: float, KAPPA: float, TAU: float
+        cls, dataset: list[GameData], trial: optuna.trial.Trial
     ):
         """
         Function that measures the performance of the rating model
@@ -103,13 +99,16 @@ class OpenSkillModel(BaseModel):
 
         # set up model and parameters
 
+        BETA = trial.suggest_float("BETA", 0.1, 20.0)
+        TAU = trial.suggest_float("TAU", 0.01, 0.5)
+
         model = cls(
-            BETA, KAPPA, TAU
+            BETA, TAU
         )
 
         # print params
 
-        print(f"Testing model with parameters: BETA={BETA}, KAPPA={KAPPA}, TAU={TAU}")
+        #print(f"Testing model with parameters: {BETA=}, {TAU=}")
 
         # loop through the sample of games and rate each game,
         # while keeping track of player's ratings
@@ -135,21 +134,26 @@ class OpenSkillModel(BaseModel):
 
             # brier score = (predicted probability - actual outcome)^2
 
-            actual_outcome = 1 if correct else 0
-            if winner is None:
-                actual_outcome = 0.5
+            # from team1 perspective, actual outcome is 1 if team1 wins, 0 if team2 wins
+            if winner == team1:
+                actual_outcome = 1.0
+            elif winner == team2:
+                actual_outcome = 0.0
+            else:
+                actual_outcome = 0.5 # if tie, treat as 0.5
 
-            brier_score = (prediction[0] - actual_outcome) ** 2 if prediction[0] > prediction[1] else (prediction[1] - actual_outcome) ** 2
+            brier_score = (prediction[0] - actual_outcome) ** 2
+
 
             total_score += brier_score
 
-            print(f"Game {i}/{len(dataset)}: Prediction: {prediction}, Actual: {actual_outcome}, Brier Score: {brier_score:.4f}, Correct: {correct} ({correct_predictions/(i+1):.2%})")
+            #print(f"Game {i}/{len(dataset)}: Prediction: {prediction}, Actual: {actual_outcome}, Brier Score: {brier_score:.4f}, Correct: {correct} ({correct_predictions/(i+1):.2%})")
             model.rate(game)
         
-        print(f"Average Brier Score: {total_score / len(dataset):.4f}, Correct Predictions: {correct_predictions}/{len(dataset)} ({correct_predictions/len(dataset)*100:.2f}%)")
-        print(f"Time taken for model_performance: {time.time() - t1:.4f} seconds")
+        #print(f"Average Brier Score: {total_score / len(dataset):.4f}, Correct Predictions: {correct_predictions}/{len(dataset)} ({correct_predictions/len(dataset)*100:.2f}%)")
+        #print(f"Time taken for model_performance: {time.time() - t1:.4f} seconds")
 
-        return total_score / len(dataset) # return average brier score
+        return 1 - (total_score / len(dataset)) / 0.25 # return brier skill score
 
 # game-level PlackettLuce model
 class PlackettLuceModel(OpenSkillModel):

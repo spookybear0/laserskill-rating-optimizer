@@ -24,7 +24,7 @@ if inner_folder not in sys.path:
 os.environ.setdefault("DJANGO_SETTINGS_MODULE", "laserforce_ranking.settings")
 django.setup()
 
-from laserforce_ranking.rating import BETA, KAPPA, TAU, SM5_HIT_WEIGHT_MU, SM5_HIT_WEIGHT_SIGMA, SM5_HIT_MEDIC_WEIGHT_MU, SM5_HIT_MEDIC_WEIGHT_SIGMA, SM5_MISSILE_WEIGHT_MU, SM5_MISSILE_WEIGHT_SIGMA, SM5_MISSILE_MEDIC_WEIGHT_MU, SM5_MISSILE_MEDIC_WEIGHT_SIGMA
+from laserforce_ranking.rating import BETA, TAU, SM5_HIT_WEIGHT_MU, SM5_HIT_WEIGHT_SIGMA, SM5_HIT_MEDIC_WEIGHT_MU, SM5_HIT_MEDIC_WEIGHT_SIGMA, SM5_MISSILE_WEIGHT_MU, SM5_MISSILE_WEIGHT_SIGMA, SM5_MISSILE_MEDIC_WEIGHT_MU, SM5_MISSILE_MEDIC_WEIGHT_SIGMA
 import scipy.optimize
 import seaborn as sns
 import matplotlib
@@ -35,69 +35,82 @@ import math
 import csv
 from data import load_dataset, save_dataset
 from collections import OrderedDict
-from typing import Optional
+from typing import Optional, List
+import optuna
 import time
 
-param_names = [
-    "BETA",
-    "KAPPA",
-    "TAU",
-    "SM5_HIT_WEIGHT_MU",
-    "SM5_HIT_WEIGHT_SIGMA",
-    "SM5_HIT_MEDIC_WEIGHT_MU",
-    "SM5_HIT_MEDIC_WEIGHT_SIGMA",
-    "SM5_MISSILE_WEIGHT_MU",
-    "SM5_MISSILE_WEIGHT_SIGMA",
-    "SM5_MISSILE_MEDIC_WEIGHT_MU",
-    "SM5_MISSILE_MEDIC_WEIGHT_SIGMA"
-]
+model_short_names = {
+    "ControlModel": "control",
+    "EncounterPlackettLuceModel": "encounter_pl",
+    "EncounterBradleyTerry": "encounter_bt",
+    "EncounterThurstoneMosteller": "encounter_tm",
+    "PlackettLuceModel": "openskill_pl",
+    "BradleyTerryModel": "openskill_bt",
+    "ThurstoneMostellerModel": "openskill_tm"
+}
 
-history = []
-last_iter_t = time.time()
-last_value = None
+models = {
+    "control": ControlModel,
+    "encounter_pl": EncounterPlackettLuceModel,
+    "encounter_bt": EncounterBradleyTerry,
+    "encounter_tm": EncounterThurstoneMosteller,
+    "openskill_pl": PlackettLuceModel,
+    "openskill_bt": BradleyTerryModel,
+    "openskill_tm": ThurstoneMostellerModel
+}
 
-def callback(xk, perf, param_names, dataset, dataset_name, plot: bool = False):
-    global history, last_iter_t, last_value, value_unchanged_count
+models_default_params = {
+    "control": {},
+    "encounter_pl": {
+        "BETA": BETA, "TAU": TAU,
+        "SM5_HIT_WEIGHT_MU": SM5_HIT_WEIGHT_MU, "SM5_HIT_WEIGHT_SIGMA": SM5_HIT_WEIGHT_SIGMA,
+        "SM5_HIT_MEDIC_WEIGHT_MU": SM5_HIT_MEDIC_WEIGHT_MU, "SM5_HIT_MEDIC_WEIGHT_SIGMA": SM5_HIT_MEDIC_WEIGHT_SIGMA,
+        "SM5_MISSILE_WEIGHT_MU": SM5_MISSILE_WEIGHT_MU, "SM5_MISSILE_WEIGHT_SIGMA": SM5_MISSILE_WEIGHT_SIGMA,
+        "SM5_MISSILE_MEDIC_WEIGHT_MU": SM5_MISSILE_MEDIC_WEIGHT_MU, "SM5_MISSILE_MEDIC_WEIGHT_SIGMA": SM5_MISSILE_MEDIC_WEIGHT_SIGMA,
+    },
+    "openskill_pl": {"BETA": BETA, "TAU": TAU},
+}
+models_default_params.update({
+    "encounter_bt": models_default_params["encounter_pl"],
+    "encounter_tm": models_default_params["encounter_pl"],
+    "openskill_bt": models_default_params["openskill_pl"],
+    "openskill_tm": models_default_params["openskill_pl"],
+})
 
-    model_name = perf.__self__.__name__.split('.')[0]
+study = None
 
-    # name of model
-    csv_name = f"results/{model_name.lower()}_{dataset_name}_history.csv"
+def callback(study: optuna.Study, trial: optuna.Trial, plot: bool = False):
+    model_name = study.study_name.split("_")[0]
 
-    # get values back into variables
-    params = {k: v for k, v in zip(param_names, xk)}
+    params = trial.params
 
-    value = perf(dataset, **params)
+    # get past values, make sure it's always going up (don't plot if the value goes down or is the same)
 
-    if last_value and math.isclose(value, last_value, rel_tol=1e-6):
-        # ignore this callback if the value hasn't changed significantly
-        return
+    values = []
+    trial_nums = []
+    current_best = float("-inf")
 
-    value_unchanged_count = 0
-    last_value = value
-
-    print(f"Callback called with parameters: {xk}")
-    print(f"Time since last iteration: {time.time() - last_iter_t:.2f} seconds")
-    last_iter_t = time.time()
-
-    # write to csv file
-    with open(csv_name, mode="a", newline="") as file:
-        writer = csv.writer(file)
-        writer.writerow([value] + list(params.values()))
-
-
-    history.append(value)
+    for trial in study.trials:
+        if trial.state != optuna.trial.TrialState.COMPLETE:
+            continue
+            
+        val = trial.value
+        
+        if val > current_best:
+            current_best = val
+            
+            values.append(current_best)
+            trial_nums.append(trial.number)
 
     if plot:
-        draw_plot(model_name)
+        draw_plot(values, trial_nums, model_name)
 
-def draw_plot(model_name: str = "Model"):
-    global history
 
+
+def draw_plot(past_values: List[float], trial_nums: List[int], model_name: str = "Model"):
     sns.set_theme(style="dark", context="talk")
 
     fig, ax = plt.gcf(), plt.gca()
-    history = [1 - x / 0.25 for x in history]
     
     ax.clear()
 
@@ -137,8 +150,8 @@ def draw_plot(model_name: str = "Model"):
     ax.grid(color="#FFFFFF", linestyle="-", linewidth=0.5, alpha=0.5)
 
     sns.lineplot(
-        x=range(len(history)),
-        y=history,
+        x=trial_nums,
+        y=past_values,
         ax=ax,
         color="#5da4f8",
         linewidth=4
@@ -153,79 +166,27 @@ def draw_plot(model_name: str = "Model"):
     plt.draw()
     plt.pause(0.5)
 
-# these are the initial guesses for the parameters, which will be optimized by the minimize function.
-# these were either taken (or slightly modified) from trueskills default model parameters
-# or optimized manually by looking at ranking accuracy or by guessing
-encounter_guess = [
-    BETA,
-    KAPPA,
-    TAU,
-    SM5_HIT_WEIGHT_MU,
-    SM5_HIT_WEIGHT_SIGMA,
-    SM5_HIT_MEDIC_WEIGHT_MU,
-    SM5_HIT_MEDIC_WEIGHT_SIGMA,
-    SM5_MISSILE_WEIGHT_MU,
-    SM5_MISSILE_WEIGHT_SIGMA,
-    SM5_MISSILE_MEDIC_WEIGHT_MU,
-    SM5_MISSILE_MEDIC_WEIGHT_SIGMA
-]
 
-encounter_bounds = [
-    (0, math.inf), # BETA
-    (0, math.inf), # KAPPA
-    (0, math.inf), # TAU
-    (0, math.inf), # SM5_HIT_WEIGHT_MU
-    (0, math.inf), # SM5_HIT_WEIGHT_SIGMA
-    (0, math.inf), # SM5_HIT_MEDIC_WEIGHT_MU
-    (0, math.inf), # SM5_HIT_MEDIC_WEIGHT_SIGMA
-    (0, math.inf), # SM5_MISSILE_WEIGHT_MU
-    (0, math.inf), # SM5_MISSILE_WEIGHT_SIGMA
-    (0, math.inf), # SM5_MISSILE_MEDIC_WEIGHT_MU
-    (0, math.inf)  # SM5_MISSILE_MEDIC_WEIGHT_SIGMA
-]
+def optimize_model(model: BaseModel, dataset: list, dataset_name: str, max_iter: int, plot: bool = False):
+    global study
 
-def optimize_model(model: BaseModel, dataset: list, dataset_name: str, variable_guess: list, bounds: list, param_names: list, max_iter: int, plot: bool = False):
-    global history
-
-    ax, fig = plt.subplots(figsize=(8, 5))
+    ax, fig = plt.subplots(figsize=(11, 6))
     plt.ion()
 
-    csv_name = f"results/{model.__name__.lower()}_{dataset_name}_history.csv"
-
-    if not os.path.exists(csv_name):
-        os.makedirs(os.path.dirname(csv_name), exist_ok=True)
-        with open(csv_name, mode="w", newline="") as file:
-            writer = csv.writer(file)
-            writer.writerow(["Model Error (Brier Score)"] + param_names)
-
-    history = []
-
-    # import history from csv (first value of each row is the model performance score)
-
-    with open(csv_name, mode="r") as file:
-        reader = csv.reader(file)
-        rows = list(reader)
-        for row in rows[1:]: # skip header
-            if len(row) > 0:
-                history.append(float(row[0]))
-
-        if len(rows) > 1:
-            variable_guess = [float(x) for x in rows[-1][1:]]
-            print(f"Starting from last best parameters: {variable_guess}")
-            if plot:
-                draw_plot()
-        else:
-            print(f"No previous parameters found, starting from default parameters: {variable_guess}")
-
-    output = scipy.optimize.minimize(
-        lambda x: model.model_performance(dataset, *x),
-        variable_guess,
-        method="Nelder-Mead",
-        options={"maxiter": max_iter},
-        callback=lambda xk: callback(xk, model.model_performance, param_names, dataset, dataset_name, plot),
-        bounds=bounds
+    study = optuna.create_study(
+        study_name=f"{model.__name__}_{dataset_name}_optimization",
+        storage=f"sqlite:///results/{model.__name__}_{dataset_name}_optimization.db",
+        load_if_exists=True,
+        direction="maximize"
     )
-    print(output)
+
+    study.optimize(
+        lambda trial: model.model_performance(dataset, trial),
+        n_trials=max_iter,
+        callbacks=[lambda study, trial: callback(study, trial, plot)],
+        show_progress_bar=True
+    )
+
 
     if plot:
         plt.ioff()
@@ -253,46 +214,15 @@ def optimize_command(model: str, plot: bool, dataset: str, max_iter: int = 100):
     click.echo(f"Loaded dataset {dataset_name} with {len(dataset)} games")
 
     if model == "control":
-        # add initial params to the csv file if it doesn't exist
-        if not os.path.exists(f"results/controlmodel_{dataset_name}_history.csv"):
-            with open(f"results/controlmodel_{dataset_name}_history.csv", mode="w", newline="") as file:
-                writer = csv.writer(file)
-                writer.writerow(["Model Error (Brier Score)", "x"])
-                writer.writerow([ControlModel.model_performance(dataset, 0), 0])
-        
-        optimize_model(ControlModel, dataset, dataset_name, [0], [(-1, 1)], ["x"], max_iter, plot=plot)
+        optimize_model(ControlModel, dataset, dataset_name, max_iter, plot=plot)
     elif model in ["encounter_pl", "encounter_bt", "encounter_tm"]:
-        if model == "encounter_pl":
-            model_class = EncounterPlackettLuceModel
-        elif model == "encounter_bt":
-            model_class = EncounterBradleyTerry
-        elif model == "encounter_tm":
-            model_class = EncounterThurstoneMosteller
-    
-        # add initial params to the csv file if it doesn't exist
-        if not os.path.exists(f"results/{model_class.__name__.lower()}_{dataset_name}_history.csv"):
-            with open(f"results/{model_class.__name__.lower()}_{dataset_name}_history.csv", mode="w", newline="") as file:
-                writer = csv.writer(file)
-                writer.writerow(["Model Error (Brier Score)"] + param_names)
-                writer.writerow([model_class.model_performance(dataset, *encounter_guess)] + encounter_guess)
-
-        optimize_model(model_class, dataset, dataset_name, encounter_guess, encounter_bounds, param_names, max_iter, plot=plot)
+        model_class = models[model]
+        
+        optimize_model(model_class, dataset, dataset_name, max_iter, plot=plot)
     elif model in ["openskill_pl", "openskill_bt", "openskill_tm"]:
-        if model == "openskill_pl":
-            model_class = PlackettLuceModel
-        elif model == "openskill_bt":
-            model_class = BradleyTerryModel
-        elif model == "openskill_tm":
-            model_class = ThurstoneMostellerModel
-
-        # add initial params to the csv file if it doesn't exist
-        if not os.path.exists(f"results/{model_class.__name__.lower()}_{dataset_name}_history.csv"):
-            with open(f"results/{model_class.__name__.lower()}_{dataset_name}_history.csv", mode="w", newline="") as file:
-                writer = csv.writer(file)
-                writer.writerow(["Model Error (Brier Score)"] + param_names[:3])
-                writer.writerow([model_class.model_performance(dataset, *encounter_guess[:3])] + encounter_guess[:3])
-
-        optimize_model(model_class, dataset, dataset_name, encounter_guess[:3], encounter_bounds[:3], param_names[:3], max_iter, plot=plot)
+        model_class = models[model]
+        
+        optimize_model(model_class, dataset, dataset_name, max_iter, plot=plot)
 
 @cli.command("save_dataset")
 @click.option("--name", help="Name of the dataset to save, will be saved as datasets/{name}.pkl")
@@ -327,30 +257,57 @@ def compare_command(dataset: str, param_dataset: Optional[str]):
     click.echo(f"Comparing models using dataset {dataset}{f' and parameters from dataset {param_dataset}' if param_dataset else ''}")
 
     param_dataset = param_dataset or dataset
+
+    if param_dataset == dataset:
+        param_dataset_games = load_dataset(f"datasets/{dataset}.pkl")
+    else:
+        param_dataset_games = load_dataset(f"datasets/{param_dataset}.pkl")
     
     # for file in results/
 
     results = OrderedDict()
 
-    # non optimized
+    # TODO: non optimized
+
+    # get most recent params and best score for each model in results/*.db
+    # if param_dataset is different, we should get the params from that dataset
+    # and then test the models on the dataset specified by --dataset
 
     for file in os.listdir("results"):
-        if file.endswith(f"{param_dataset}_history.csv"):
-            model_name = file.split("_")[0].removesuffix("model")
-            with open(os.path.join("results", file), mode="r") as f:
-                reader = csv.reader(f)
-                rows = list(reader)
-                if len(rows) > 1:
-                    score = 1 - float(rows[1][0]) / 0.25
-                    if not results.get(model_name):
-                        results[model_name] = [score, None]
-                    else:
-                        results[model_name][0] = score
+        if not file.endswith(f"{param_dataset}_optimization.db"):
+            continue
 
-                    if model_name not in ["control"]:
-                        score_opt = 1 - float(rows[-1][0]) / 0.25
-                        results[model_name][1] = score_opt
+        model_name = file.split("_")[0]
 
+        study = optuna.load_study(
+            study_name=f"{model_name}_{param_dataset}_optimization",
+            storage=f"sqlite:///results/{file}",
+        )
+
+        best_trial = study.best_trial
+
+        model_class = globals()[model_name]
+
+
+        unopt_params = models_default_params[model_short_names[model_name]]
+        unopt_score = model_class.model_performance(param_dataset_games, optuna.trial.FixedTrial(unopt_params))
+
+        if param_dataset == dataset:
+            results[model_name] = (unopt_score, best_trial.value)
+            score = best_trial.value
+        else:
+            # create model with best params
+            models_default_params
+            model = model_class(*best_trial.params.values())
+
+            # evaluate on test dataset
+            score = model.model_performance(param_dataset_games, best_trial)
+
+            results[model_name] = (unopt_score, score)
+
+        print(f"Model: {model_name}, Best Score: {score:.4f}, Unoptimized Score: {unopt_score:.4f}")
+        print(f"Best Parameters: {best_trial.params}")
+            
     # to pandas
     plot_data = []
     for model, scores in results.items():
@@ -388,7 +345,6 @@ def compare_command(dataset: str, param_dataset: Optional[str]):
 
     plt.tight_layout()
     plt.show()
-
 
 if __name__ == "__main__":
     cli()

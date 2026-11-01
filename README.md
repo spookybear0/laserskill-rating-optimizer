@@ -10,7 +10,7 @@ The goal of this project is to find the model that most accurately predicts the 
 
 ## Motivation
 
-To find the best possible model for [Laserforce Ranking](https://github.com/spookybear0/laserforce_ranking) to improve it's goal of finding players accurate skill for the purpose of predicting future game outcomes and team building. This project allows me to test and compare new and existing models automatically.
+To find the best possible model for [Laserforce Ranking](https://github.com/spookybear0/laserforce_ranking) and improve its goal of finding players accurate skill for the purpose of predicting future game outcomes and team building. This project allows me to easily optimize, test, and compare new and existing models.
 
 ## Example Results (Brier Skill Score)
 
@@ -39,7 +39,7 @@ The encounter-based models use OpenSkill as a backend, but also considers every 
 ## Tech Stack
 
 * [Python 3.14](https://www.python.org/downloads/release/python-3149/)
-* [SciPy](https://github.com/scipy/scipy) - Optimization algorithms
+* [Optuna](https://github.com/optuna/optuna) - Optimization
 * [OpenSkill](https://github.com/vivekjoshy/openskill.py) - Base rating system
 * [Seaborn](https://github.com/mwaskom/seaborn) - Plotting
 

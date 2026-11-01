@@ -2,6 +2,7 @@ from abc import ABC, abstractmethod
 from typing import DefaultDict, Tuple
 from data import GameData
 import time
+import optuna
 
 class BaseModel(ABC):
     # dict of player ratings {id: rating}, player id to rating object
@@ -26,17 +27,12 @@ class BaseModel(ABC):
 
     @classmethod
     @abstractmethod
-    def model_performance(cls, dataset: list[GameData], *args, **kwargs) -> float:
+    def model_performance(cls, dataset: list[GameData], trial: optuna.trial.Trial):
         """
         Abstract method to measure the performance of the rating model
         by comparing model predictions to actual results.
 
-        Returns a performance metric (like average Brier score) across all g            # prediction is 40% - 60%, and score diff is within 10%
-            # also consider it correct (only for the purpose of measuring accuracy, not for brier score)
-
-            if not correct and abs(prediction[0] - prediction[1]) < 0.2 \
-                and abs(game.team1_score - game.team2_score) <= (game.team1_score+game.team2_score) * 0.1:
-                correct_predictions += 1ames in the dataset.
+        Returns a performance metric (like Brier skill score) across all games
         """
         pass
 
@@ -50,7 +46,7 @@ class ControlModel(BaseModel):
         return (0.5, 0.5)
     
     @classmethod
-    def model_performance(cls, dataset: list[GameData], x):
+    def model_performance(cls, dataset: list[GameData], trial: optuna.trial.Trial):
         """
         Function that measures the performance of the rating model
         by comparing model predictions to actual results.
@@ -89,18 +85,22 @@ class ControlModel(BaseModel):
 
             # brier score = (predicted probability - actual outcome)^2
 
-            actual_outcome = 1 if correct else 0
-            if winner is None:
-                actual_outcome = 0.5
+            # from team1 perspective, actual outcome is 1 if team1 wins, 0 if team2 wins
 
-            brier_score = (prediction[0] - actual_outcome) ** 2 if prediction[0] > prediction[1] else (prediction[1] - actual_outcome) ** 2
+            if winner == team1:
+                actual_outcome = 1.0
+            elif winner == team2:
+                actual_outcome = 0.0
+            else:
+                actual_outcome = 0.5 # tie
+
+            brier_score = (prediction[0] - actual_outcome) ** 2
 
             total_score += brier_score
 
-            #print(f"Game {i}/{len(dataset)}: Prediction: {prediction}, Actual: {actual_outcome}, Brier Score: {brier_score:.4f}, Correct: {correct} ({correct_predictions/(i+1):.2%})")
             model.rate(game)
         
-        print(f"Average Brier Score: {total_score / len(dataset):.4f}, Correct Predictions: {correct_predictions}/{len(dataset)} ({correct_predictions/len(dataset)*100:.2f}%)")
-        print(f"Time taken for model_performance: {time.time() - t1:.4f} seconds")
+        #print(f"Average Brier Score: {total_score / len(dataset):.4f}, Correct Predictions: {correct_predictions}/{len(dataset)} ({correct_predictions/len(dataset)*100:.2f}%)")
+        #print(f"Time taken for model_performance: {time.time() - t1:.4f} seconds")
 
-        return total_score / len(dataset) # return average brier score
+        return 1 - (total_score / len(dataset)) / 0.25 # return brier skill score
