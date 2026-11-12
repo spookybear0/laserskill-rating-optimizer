@@ -15,7 +15,7 @@ To find the best possible model for [Laserforce Ranking](https://github.com/spoo
 ## Example Results (Brier Skill Score)
 
 ![](docs/img/model_comparison.png)
-![](docs/img/mvp_model_optimization_history.png)
+![](docs/img/model_optimization_history.png)
 
 ## Models
 
@@ -113,23 +113,15 @@ The encounter-based models use OpenSkill as a backend, but also considers every 
   
   * --param_dataset TEXT (Dataset to use for getting most recent parameters for each model, located at datasets/{param_dataset}.pkl)
 
+## Planned Features
+
+* Process bigger dataset
+* Compare model speed
+* Optimize win margin parameter
+* Write a paper on results
+* Add helper Jupyter notebooks
+* Create documentation
+
+
 <!--## Specification>
  
-<!--
-Using scipy.optimize.minimize
-
-Only optimizing model on sm5 global (non arena specific), role independent ratings (for now)
-
-Considerations:
-    * which site should we select to test initially on?
-    * when we compare model predictions to actual results,
-      should we consider how close the game was versus the prediction?
-    * should we rate all games in the sample first, then check model accuracy?
-      or should we treat the model as if it's learning in real time
-    * jupyter?
-    * in addition to optimizing variables for models to maximize accuracy, should
-      we also try multiple models?
-    * rewrite research paper showing model comparison and training
-    * compare speed between models
-    * Use openskill weight/win margin feature as another model to compare with
--->

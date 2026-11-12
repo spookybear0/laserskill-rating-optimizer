@@ -3,7 +3,7 @@ import os
 import types
 import django
 from models.base import BaseModel, ControlModel
-from models.encounter import EncounterPlackettLuceModel, EncounterBradleyTerry, EncounterThurstoneMosteller
+from models.encounter import EncounterPlackettLuceModel, EncounterBradleyTerryModel, EncounterThurstoneMostellerModel
 from models.openskill import PlackettLuceModel, BradleyTerryModel, ThurstoneMostellerModel
 import click
 import logging
@@ -25,7 +25,6 @@ os.environ.setdefault("DJANGO_SETTINGS_MODULE", "laserforce_ranking.settings")
 django.setup()
 
 from laserforce_ranking.rating import BETA, TAU, SM5_HIT_WEIGHT_MU, SM5_HIT_WEIGHT_SIGMA, SM5_HIT_MEDIC_WEIGHT_MU, SM5_HIT_MEDIC_WEIGHT_SIGMA, SM5_MISSILE_WEIGHT_MU, SM5_MISSILE_WEIGHT_SIGMA, SM5_MISSILE_MEDIC_WEIGHT_MU, SM5_MISSILE_MEDIC_WEIGHT_SIGMA
-import scipy.optimize
 import seaborn as sns
 import matplotlib
 matplotlib.use("TkAgg")
@@ -42,8 +41,8 @@ import time
 model_short_names = {
     "ControlModel": "control",
     "EncounterPlackettLuceModel": "encounter_pl",
-    "EncounterBradleyTerry": "encounter_bt",
-    "EncounterThurstoneMosteller": "encounter_tm",
+    "EncounterBradleyTerryModel": "encounter_bt",
+    "EncounterThurstoneMostellerModel": "encounter_tm",
     "PlackettLuceModel": "openskill_pl",
     "BradleyTerryModel": "openskill_bt",
     "ThurstoneMostellerModel": "openskill_tm"
@@ -52,8 +51,8 @@ model_short_names = {
 models = {
     "control": ControlModel,
     "encounter_pl": EncounterPlackettLuceModel,
-    "encounter_bt": EncounterBradleyTerry,
-    "encounter_tm": EncounterThurstoneMosteller,
+    "encounter_bt": EncounterBradleyTerryModel,
+    "encounter_tm": EncounterThurstoneMostellerModel,
     "openskill_pl": PlackettLuceModel,
     "openskill_bt": BradleyTerryModel,
     "openskill_tm": ThurstoneMostellerModel
@@ -173,10 +172,16 @@ def optimize_model(model: BaseModel, dataset: list, dataset_name: str, max_iter:
     ax, fig = plt.subplots(figsize=(11, 6))
     plt.ion()
 
+    if not os.path.exists(f"results/{dataset_name}"):
+        os.makedirs(f"results/{dataset_name}")
+
+    pruner = optuna.pruners.MedianPruner(n_startup_trials=15, n_warmup_steps=500, interval_steps=100)
+
     study = optuna.create_study(
         study_name=f"{model.__name__}_{dataset_name}_optimization",
-        storage=f"sqlite:///results/{model.__name__}_{dataset_name}_optimization.db",
+        storage=f"sqlite:///results/{dataset_name}/{model.__name__}.db",
         load_if_exists=True,
+        pruner=pruner,
         direction="maximize"
     )
 
@@ -186,7 +191,6 @@ def optimize_model(model: BaseModel, dataset: list, dataset_name: str, max_iter:
         callbacks=[lambda study, trial: callback(study, trial, plot)],
         show_progress_bar=True
     )
-
 
     if plot:
         plt.ioff()
@@ -267,21 +271,19 @@ def compare_command(dataset: str, param_dataset: Optional[str]):
 
     results = OrderedDict()
 
-    # TODO: non optimized
-
     # get most recent params and best score for each model in results/*.db
     # if param_dataset is different, we should get the params from that dataset
     # and then test the models on the dataset specified by --dataset
 
-    for file in os.listdir("results"):
-        if not file.endswith(f"{param_dataset}_optimization.db"):
+    for file in os.listdir(f"results/{param_dataset}"):
+        if not file.endswith(".db"):
             continue
 
-        model_name = file.split("_")[0]
+        model_name = file[:-3] # remove .db
 
         study = optuna.load_study(
             study_name=f"{model_name}_{param_dataset}_optimization",
-            storage=f"sqlite:///results/{file}",
+            storage=f"sqlite:///results/{param_dataset}/{file}"
         )
 
         best_trial = study.best_trial
@@ -311,6 +313,7 @@ def compare_command(dataset: str, param_dataset: Optional[str]):
     # to pandas
     plot_data = []
     for model, scores in results.items():
+        model = model.replace("Model", "")
         if scores[1] is not None:
             plot_data.append({"Model": model, "Score": scores[1], "Type": "Optimized"})
         plot_data.append({"Model": model, "Score": scores[0], "Type": "Non-Optimized"})
