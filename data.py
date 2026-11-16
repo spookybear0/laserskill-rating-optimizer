@@ -4,7 +4,7 @@ from typing import TYPE_CHECKING
 import pickle
 
 if TYPE_CHECKING:
-    from laserforce_ranking.models import SM5Game
+    from laserskill.models import SM5Game
 
 @dataclass(slots=True)
 class Encounter:
@@ -28,7 +28,7 @@ class GameData:
     team2_enum: int
 
 def load_game_data(game: "SM5Game") -> GameData:
-    from laserforce_ranking.models import SM5Game, EntityStart, EntityType, EventType, IntRole
+    from laserskill.models import SM5Game, EntityStart, EntityType, EventType, IntRole
 
     entity_starts = {entity.entity_id: entity for entity in EntityStart.objects.filter(game=game, type=EntityType.PLAYER).all()}
     encounters = []
@@ -45,11 +45,11 @@ def load_game_data(game: "SM5Game") -> GameData:
             target_role=IntRole(target_entity.role) if target_entity else None
         ))
 
-    teams = async_to_sync(game.get_teams)()
+    teams = game.get_teams()
     
     team1_ids = tuple(entity.entity_id for entity in entity_starts.values() if entity.team.color_name == teams[0].color_name)
     team2_ids = tuple(entity.entity_id for entity in entity_starts.values() if entity.team.color_name == teams[1].color_name)
-    
+
     return GameData(
         game_id=game.id,
         site_id=game.site.id,
@@ -64,7 +64,12 @@ def load_game_data(game: "SM5Game") -> GameData:
     )
 
 def save_dataset(games: list[SM5Game], filename: str) -> None:
-    dataset = [load_game_data(game) for game in games]
+    dataset = []
+
+    for game in games:
+        dataset.append(load_game_data(game))
+        print(f"Game {game.id} saved with {len(dataset)}/{len(games)} games in dataset.")
+
     with open(filename, 'wb') as f:
         pickle.dump(dataset, f)
 
@@ -72,23 +77,3 @@ def load_dataset(filename: str) -> list[GameData]:
     with open(filename, 'rb') as f:
         dataset = pickle.load(f)
     return dataset
-
-"""
-save_dataset(
-    SM5Game.objects.filter(
-        site_id="4-19",
-        ranked=True,
-        start_time__gte="2026-04-01",
-        start_time__lte="2026-11-01"
-    ).order_by("start_time"),
-    "datasets/loveland_recent6m.pkl"
-)
-
-save_dataset(
-    SM5Game.objects.filter(
-        site_id="4-19",
-        ranked=True,
-    ).order_by("start_time"),
-    "datasets/loveland_all.pkl"
-)
-"""

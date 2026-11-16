@@ -10,7 +10,7 @@ import optuna
 import time
 
 def introle_to_name(role: int):
-    from laserforce_ranking.models.types import IntRole
+    from laserskill.models.types import IntRole
     return IntRole(role).to_role().value
 
 # base class for the 5 openskill models
@@ -32,7 +32,7 @@ class EncounterOpenSkillModel(OpenSkillModel):
         self.SM5_MISSILE_MEDIC_WEIGHT_MU = sm5_missile_medic_weight_mu
         self.SM5_MISSILE_MEDIC_WEIGHT_SIGMA = sm5_missile_medic_weight_sigma
 
-        from laserforce_ranking.rating import BLANK_RATING_PER_SITE
+        from laserskill.rating import BLANK_RATING_PER_SITE
 
         # entity_id: rating_dict
         self.players: DefaultDict[str, dict] = defaultdict(lambda: {
@@ -47,8 +47,8 @@ class EncounterOpenSkillModel(OpenSkillModel):
         This method processes each encounter in the game, updating player ratings based
         on the outcome of each encounter and the overall game result.
         """
-        from laserforce_ranking.models import EventType, IntRole
-        from laserforce_ranking.rating import BLANK_RATING_PER_SITE
+        from laserskill.models import EventType, IntRole
+        from laserskill.rating import BLANK_RATING_PER_SITE
 
         # assume the game is ranked
 

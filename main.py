@@ -12,19 +12,19 @@ logging.disable()
 
 # set up submodule
 
-inner_folder = os.path.abspath(os.path.join("laserforce_ranking", "laserforce_ranking"))
+inner_folder = os.path.abspath(os.path.join("laserskill", "laserskill"))
 
-submodule_package = types.ModuleType("laserforce_ranking")
+submodule_package = types.ModuleType("laserskill")
 submodule_package.__path__ = [inner_folder]
 
-sys.modules["laserforce_ranking"] = submodule_package
+sys.modules["laserskill"] = submodule_package
 if inner_folder not in sys.path:
     sys.path.insert(0, inner_folder)
 
-os.environ.setdefault("DJANGO_SETTINGS_MODULE", "laserforce_ranking.settings")
+os.environ.setdefault("DJANGO_SETTINGS_MODULE", "laserskill.settings")
 django.setup()
 
-from laserforce_ranking.rating import BETA, TAU, SM5_HIT_WEIGHT_MU, SM5_HIT_WEIGHT_SIGMA, SM5_HIT_MEDIC_WEIGHT_MU, SM5_HIT_MEDIC_WEIGHT_SIGMA, SM5_MISSILE_WEIGHT_MU, SM5_MISSILE_WEIGHT_SIGMA, SM5_MISSILE_MEDIC_WEIGHT_MU, SM5_MISSILE_MEDIC_WEIGHT_SIGMA
+from laserskill.rating import BETA, TAU, SM5_HIT_WEIGHT_MU, SM5_HIT_WEIGHT_SIGMA, SM5_HIT_MEDIC_WEIGHT_MU, SM5_HIT_MEDIC_WEIGHT_SIGMA, SM5_MISSILE_WEIGHT_MU, SM5_MISSILE_WEIGHT_SIGMA, SM5_MISSILE_MEDIC_WEIGHT_MU, SM5_MISSILE_MEDIC_WEIGHT_SIGMA
 import seaborn as sns
 import matplotlib
 matplotlib.use("TkAgg")
@@ -234,7 +234,7 @@ def optimize_command(model: str, plot: bool, dataset: str, max_iter: int = 100):
 @click.option("--start_time", default=None, help="Filter games by start_time (YYYY-MM-DD)")
 @click.option("--end_time", default=None, help="Filter games by end_time (YYYY-MM-DD)")
 def save_dataset_command(name: str, site_id: Optional[str], start_time: Optional[str], end_time: Optional[str]):
-    from laserforce_ranking.models import SM5Game
+    from laserskill.models import SM5Game
 
     games = SM5Game.objects.filter(ranked=True).order_by("start_time")
 
@@ -247,7 +247,9 @@ def save_dataset_command(name: str, site_id: Optional[str], start_time: Optional
     if end_time:
         games = games.filter(start_time__lte=end_time)
 
-    save_dataset(f"datasets/{name}.pkl", games)
+    click.echo(f"Saving dataset {name} with {games.count()} games to datasets/{name}.pkl")
+
+    save_dataset(games, f"datasets/{name}.pkl")
     
     click.echo(f"Saved dataset {name} with {games.count()} games to datasets/{name}.pkl")
 

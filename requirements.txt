@@ -3,4 +3,4 @@ seaborn
 click
 pandas
 pandas-stubs
--r laserforce_ranking/requirements.txt
+-r laserskill/requirements.txt

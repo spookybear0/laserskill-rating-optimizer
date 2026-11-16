@@ -1,4 +1,3 @@
-[submodule "laserforce_ranking"]
-	path = laserforce_ranking
-	url = https://github.com/spookybear0/laserforce_ranking.git
-	branch = rewrite2026
+[submodule "laserskill"]
+	path = laserskill
+	url = https://github.com/spookybear0/laserskill.git

@@ -17,7 +17,7 @@ class OpenSkillModel(BaseModel):
     rating: type
 
     def __init__(self, beta: float, tau: float):
-        from laserforce_ranking.rating import BLANK_RATING_PER_SITE
+        from laserskill.rating import BLANK_RATING_PER_SITE
         from collections import defaultdict
         from copy import deepcopy
 
