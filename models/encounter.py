@@ -8,6 +8,7 @@ from collections import defaultdict
 from data import GameData, Encounter
 import optuna
 import time
+import math
 
 def introle_to_name(role: int):
     from laserskill.models.types import IntRole
@@ -192,10 +193,10 @@ class EncounterOpenSkillModel(OpenSkillModel):
         Function that measures the performance of the rating model
         by comparing model predictions to actual results.
 
-        Returns the Brier skill score across all games in the dataset.
+        Returns the log loss skill score across all games in the dataset.
         """
 
-        total_score = 0.0
+        total_log_loss = 0.0
         correct_predictions = 0
 
         # set up model and parameters
@@ -229,25 +230,31 @@ class EncounterOpenSkillModel(OpenSkillModel):
                 correct_predictions += 1
 
             if winner == team1:
-                actual_outcome = 1.0
+                actual_outcome = [1.0, 0.0]
             elif winner == team2:
-                actual_outcome = 0.0
+                actual_outcome = [0.0, 1.0]
             else:
-                actual_outcome = 0.5
+                actual_outcome = [0.5, 0.5]
 
-            brier_score = (prediction[0] - actual_outcome) ** 2
-            total_score += brier_score
+            eps = 1e-15
+            p0 = min(max(prediction[0], eps), 1 - eps)
+            p1 = min(max(prediction[1], eps), 1 - eps)
+
+            log_loss_score = -(
+                actual_outcome[0] * math.log(p0) + actual_outcome[1] * math.log(p1)
+            )
+            total_log_loss += log_loss_score
 
             model.rate(game)
 
             if i > 0 and i % 50 == 0:
                 # report intermediate results for pruning
-                intermediate_bss = 1 - (total_score / i) / 0.25
-                trial.report(intermediate_bss, i)
+                intermediate_llss = 1 - (total_log_loss / i) / 0.693
+                trial.report(intermediate_llss, i)
                 if trial.should_prune():
                     raise optuna.exceptions.TrialPruned()
         
-        return 1 - (total_score / len(dataset)) / 0.25 # return brier skill score
+        return 1 - (total_log_loss / len(dataset)) / 0.693 # return log loss skill score
 
 # encounter-based PlackettLuce model
 class EncounterPlackettLuceModel(EncounterOpenSkillModel):

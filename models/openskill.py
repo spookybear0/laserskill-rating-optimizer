@@ -7,7 +7,7 @@ from models.base import BaseModel
 from data import GameData
 import time
 import optuna
-
+import math
 
 # general model for using any openskill model
 class OpenSkillModel(BaseModel):
@@ -91,10 +91,10 @@ class OpenSkillModel(BaseModel):
         Function that measures the performance of the rating model
         by comparing model predictions to actual results.
 
-        returns the average Brier score across all games in the dataset.
+        returns the average log loss skill score across all games in the dataset.
         """
 
-        total_score = 0.0
+        total_log_loss = 0.0
         correct_predictions = 0
 
         # set up model and parameters
@@ -130,30 +130,28 @@ class OpenSkillModel(BaseModel):
             if correct:
                 correct_predictions += 1
 
-            # use brier score to measure accuracy of prediction
+            # use log loss to measure accuracy of prediction
 
-            # brier score = (predicted probability - actual outcome)^2
+            # log loss = - (actual_outcome * log(predicted_probability) + (1 - actual_outcome) * log(1 - predicted_probability))
 
-            # from team1 perspective, actual outcome is 1 if team1 wins, 0 if team2 wins
             if winner == team1:
-                actual_outcome = 1.0
+                actual_outcome = [1.0, 0.0]
             elif winner == team2:
-                actual_outcome = 0.0
+                actual_outcome = [0.0, 1.0]
             else:
-                actual_outcome = 0.5 # if tie, treat as 0.5
+                actual_outcome = [0.5, 0.5]
 
-            brier_score = (prediction[0] - actual_outcome) ** 2
+            eps = 1e-15
+            p0 = min(max(prediction[0], eps), 1 - eps)
+            p1 = min(max(prediction[1], eps), 1 - eps)
 
+            log_loss_score = -(
+                actual_outcome[0] * math.log(p0) + actual_outcome[1] * math.log(p1)
+            )
+            total_log_loss += log_loss_score
 
-            total_score += brier_score
-
-            #print(f"Game {i}/{len(dataset)}: Prediction: {prediction}, Actual: {actual_outcome}, Brier Score: {brier_score:.4f}, Correct: {correct} ({correct_predictions/(i+1):.2%})")
             model.rate(game)
-        
-        #print(f"Average Brier Score: {total_score / len(dataset):.4f}, Correct Predictions: {correct_predictions}/{len(dataset)} ({correct_predictions/len(dataset)*100:.2f}%)")
-        #print(f"Time taken for model_performance: {time.time() - t1:.4f} seconds")
-
-        return 1 - (total_score / len(dataset)) / 0.25 # return brier skill score
+        return 1 - (total_log_loss / len(dataset)) / 0.693 # return log loss skill score
 
 # game-level PlackettLuce model
 class PlackettLuceModel(OpenSkillModel):

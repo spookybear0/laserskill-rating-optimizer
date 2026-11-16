@@ -25,6 +25,6 @@ class MVPModel(BaseModel):
         Abstract method to measure the performance of the rating model
         by comparing model predictions to actual results.
 
-        Returns a performance metric (like Brier skill score) across all games
+        Returns a performance metric (like log loss skill score) across all games
         """
         pass

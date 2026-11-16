@@ -158,7 +158,7 @@ def draw_plot(past_values: List[float], trial_nums: List[int], model_name: str =
 
     ax.set_title(f"{model_name} Optimization History")
     ax.set_xlabel("Iteration")
-    ax.set_ylabel("Brier Skill Score (Higher is Better)")
+    ax.set_ylabel("Log Loss Skill Score (Higher is Better)")
 
     ax.yaxis.set_major_formatter(mtick.PercentFormatter(xmax=1.0))
 
@@ -345,7 +345,7 @@ def compare_command(dataset: str, param_dataset: Optional[str]):
     )
     ax.set_title(f"Model Performance Comparison on {dataset}{title_suffix}")
     ax.set_ylabel("Model")
-    ax.set_xlabel("Brier Skill Score (Higher is Better)")
+    ax.set_xlabel("Log Loss Skill Score (Higher is Better)")
     ax.xaxis.set_major_formatter(mtick.PercentFormatter(xmax=1.0))
 
     plt.tight_layout()
