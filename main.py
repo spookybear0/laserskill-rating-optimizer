@@ -114,16 +114,15 @@ def draw_plot(past_values: List[float], trial_nums: List[int], model_name: str =
     ax.clear()
 
     sns.set_theme(style="darkgrid", context="talk", rc={
-        "figure.facecolor": "#000000", # Outside border color
-        "axes.facecolor": "#000000",   # Grid background color
-        "grid.color": "#FFFFFF",       # Grid lines
+        "figure.facecolor": "#000000",
+        "axes.facecolor": "#000000",
+        "grid.color": "#FFFFFF",
         "text.color": "white",
         "axes.labelcolor": "white",
         "xtick.color": "white",
         "ytick.color": "white"
     })
 
-    # 6. Apply background overrides directly to existing fig/ax (safeguard for plt.gcf/gca)
     fig.set_facecolor("#000000")
     ax.set_facecolor("#000000")
 
@@ -158,7 +157,7 @@ def draw_plot(past_values: List[float], trial_nums: List[int], model_name: str =
 
     ax.set_title(f"{model_name} Optimization History")
     ax.set_xlabel("Iteration")
-    ax.set_ylabel("Log Loss Skill Score (Higher is Better)")
+    ax.set_ylabel("Brier Skill Score (Higher is Better)")
 
     ax.yaxis.set_major_formatter(mtick.PercentFormatter(xmax=1.0))
 
@@ -172,16 +171,10 @@ def optimize_model(model: BaseModel, dataset: list, dataset_name: str, max_iter:
     ax, fig = plt.subplots(figsize=(11, 6))
     plt.ion()
 
-    if not os.path.exists(f"results/{dataset_name}"):
-        os.makedirs(f"results/{dataset_name}")
-
-    pruner = optuna.pruners.MedianPruner(n_startup_trials=15, n_warmup_steps=500, interval_steps=100)
-
     study = optuna.create_study(
         study_name=f"{model.__name__}_{dataset_name}_optimization",
-        storage=f"sqlite:///results/{dataset_name}/{model.__name__}.db",
+        storage=f"sqlite:///results/{dataset_name}.db",
         load_if_exists=True,
-        pruner=pruner,
         direction="maximize"
     )
 
@@ -249,6 +242,11 @@ def save_dataset_command(name: str, site_id: Optional[str], start_time: Optional
 
     click.echo(f"Saving dataset {name} with {games.count()} games to datasets/{name}.pkl")
 
+    # create directory if it doesn't exist
+
+    if not os.path.exists("datasets"):
+        os.makedirs("datasets")
+
     save_dataset(games, f"datasets/{name}.pkl")
     
     click.echo(f"Saved dataset {name} with {games.count()} games to datasets/{name}.pkl")
@@ -276,6 +274,8 @@ def compare_command(dataset: str, param_dataset: Optional[str]):
     # get most recent params and best score for each model in results/*.db
     # if param_dataset is different, we should get the params from that dataset
     # and then test the models on the dataset specified by --dataset
+
+    # TODO: update for new format
 
     for file in os.listdir(f"results/{param_dataset}"):
         if not file.endswith(".db"):
@@ -345,7 +345,7 @@ def compare_command(dataset: str, param_dataset: Optional[str]):
     )
     ax.set_title(f"Model Performance Comparison on {dataset}{title_suffix}")
     ax.set_ylabel("Model")
-    ax.set_xlabel("Log Loss Skill Score (Higher is Better)")
+    ax.set_xlabel("Brier Skill Score (Higher is Better)")
     ax.xaxis.set_major_formatter(mtick.PercentFormatter(xmax=1.0))
 
     plt.tight_layout()

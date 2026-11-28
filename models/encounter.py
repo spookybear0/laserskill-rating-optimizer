@@ -8,7 +8,7 @@ from collections import defaultdict
 from data import GameData, Encounter
 import optuna
 import time
-import math
+import numpy as np
 
 def introle_to_name(role: int):
     from laserskill.models.types import IntRole
@@ -54,8 +54,12 @@ class EncounterOpenSkillModel(OpenSkillModel):
         # assume the game is ranked
 
         # go through all events for each game
+
+        team1_medic_debt = 0.0
+        team2_medic_debt = 0.0
+        team1_set = set(game.team1_ids)
         
-        def process_event(encounter: Encounter):
+        for encounter in game.encounters:
             if encounter.event_type in [EventType.DAMAGED_OPPONENT, EventType.DOWNED_OPPONENT]:
                 hit_mu = self.SM5_HIT_WEIGHT_MU
                 hit_sigma = self.SM5_HIT_WEIGHT_SIGMA
@@ -90,8 +94,13 @@ class EncounterOpenSkillModel(OpenSkillModel):
                     [self.rating(shooter_rating["global"]["sm5"]["mu"], shooter_rating["global"]["sm5"]["sigma"])],
                     [self.rating(target_rating["global"]["sm5"]["mu"], target_rating["global"]["sm5"]["sigma"])]
                 ],
-                ranks=[0, 1]
+                ranks=[0, 1],
+                # don't increase uncertainty for individual encounters, only for overall game result
+                tau=0,
+                limit_sigma=True
             )
+
+            is_target_medic = encounter.target_role and IntRole(encounter.target_role) == IntRole.MEDIC
 
             # update shooter ratings
 
@@ -100,12 +109,14 @@ class EncounterOpenSkillModel(OpenSkillModel):
             weight_mu = hit_mu
             weight_sigma = hit_sigma
             # medic hits are important, so give them more weight
-            if encounter.target_role and IntRole(encounter.target_role) == IntRole.MEDIC:
+            if is_target_medic:
                 weight_mu = medic_hit_mu
                 weight_sigma = medic_hit_sigma
 
+            shooter_delta_mu = (global_out[0][0].mu - shooter_rating["global"]["sm5"]["mu"]) * weight_mu
+
             shooter_rating["global"]["sm5"].update({
-                "mu": (global_out[0][0].mu - shooter_rating["global"]["sm5"]["mu"]) * weight_mu + shooter_rating["global"]["sm5"]["mu"],
+                "mu": shooter_rating["global"]["sm5"]["mu"] + shooter_delta_mu,
                 "sigma": (global_out[0][0].sigma - shooter_rating["global"]["sm5"]["sigma"]) * weight_sigma + shooter_rating["global"]["sm5"]["sigma"]
             })
 
@@ -114,23 +125,41 @@ class EncounterOpenSkillModel(OpenSkillModel):
             # weights
 
             # don't penalize medics extra just for being medic
-            if encounter.target_role and IntRole(encounter.target_role) == IntRole.MEDIC:
+            if is_target_medic:
                 weight_mu = hit_mu
                 weight_sigma = hit_sigma
+            
+            target_delta_mu = (global_out[1][0].mu - target_rating["global"]["sm5"]["mu"]) * hit_mu
 
             target_rating["global"]["sm5"].update({
-                "mu": (global_out[1][0].mu - target_rating["global"]["sm5"]["mu"]) * weight_mu + target_rating["global"]["sm5"]["mu"],
+                "mu": target_rating["global"]["sm5"]["mu"] + target_delta_mu,
                 "sigma": (global_out[1][0].sigma - target_rating["global"]["sm5"]["sigma"]) * weight_sigma + target_rating["global"]["sm5"]["sigma"]
             })
-            
+
+            if is_target_medic:
+                net_injected = shooter_delta_mu + target_delta_mu
+                if encounter.target_id in team1_set:
+                    team1_medic_debt += net_injected
+                else:
+                    team2_medic_debt += net_injected
             
             # save ratings
 
             self.players[encounter.shooter_id] = shooter_rating
             self.players[encounter.target_id] = target_rating
-        
-        for encounter in game.encounters:
-            process_event(encounter)
+
+        # distribute each team's medic-protection debt evenly across that team's players
+        valid_team1 = [pid for pid in game.team1_ids if pid in self.players]
+        if team1_medic_debt != 0.0 and valid_team1:
+            share1 = team1_medic_debt / len(valid_team1)
+            for pid in valid_team1:
+                self.players[pid]["global"]["sm5"]["mu"] -= share1
+
+        valid_team2 = [pid for pid in game.team2_ids if pid in self.players]
+        if team2_medic_debt != 0.0 and valid_team2:
+            share2 = team2_medic_debt / len(valid_team2)
+            for pid in valid_team2:
+                self.players[pid]["global"]["sm5"]["mu"] -= share2
 
         # rate game
 
@@ -147,7 +176,7 @@ class EncounterOpenSkillModel(OpenSkillModel):
                 team1_rating.append(self.rating(rating["global"]["sm5"]["mu"], rating["global"]["sm5"]["sigma"]))
             else:
                 team1.append(None)
-                team1_rating.append(self.rating())
+                team1_rating.append(self.rating(25, 25/3))
 
         for entity_id in game.team2_ids:
             if rating := self.players.get(entity_id):
@@ -155,7 +184,7 @@ class EncounterOpenSkillModel(OpenSkillModel):
                 team2_rating.append(self.rating(rating["global"]["sm5"]["mu"], rating["global"]["sm5"]["sigma"]))
             else:
                 team2.append(None)
-                team2_rating.append(self.rating())
+                team2_rating.append(self.rating(25, 25/3))
 
         # general ratings
 
@@ -193,24 +222,37 @@ class EncounterOpenSkillModel(OpenSkillModel):
         Function that measures the performance of the rating model
         by comparing model predictions to actual results.
 
-        Returns the log loss skill score across all games in the dataset.
+        Returns the brier skill score across all games in the dataset.
         """
 
-        total_log_loss = 0.0
+        y_true = []
+        y_pred = []
+        
         correct_predictions = 0
 
         # set up model and parameters
+        BETA = trial.suggest_float("BETA", 0.5, 15.0, log=True)
+        TAU = trial.suggest_float("TAU", 0.005, 0.5, log=True)
 
-        BETA = trial.suggest_float("BETA", 0.1, 20.0)
-        TAU = trial.suggest_float("TAU", 0.01, 1.0)
-        SM5_HIT_WEIGHT_MU = trial.suggest_float("SM5_HIT_WEIGHT_MU", 0.01, 2.0)
-        SM5_HIT_WEIGHT_SIGMA = trial.suggest_float("SM5_HIT_WEIGHT_SIGMA", 0.01, 2.0)
-        SM5_HIT_MEDIC_WEIGHT_MU = trial.suggest_float("SM5_HIT_MEDIC_WEIGHT_MU", 0.01, 2.0)
-        SM5_HIT_MEDIC_WEIGHT_SIGMA = trial.suggest_float("SM5_HIT_MEDIC_WEIGHT_SIGMA", 0.01, 2.0)
-        SM5_MISSILE_WEIGHT_MU = trial.suggest_float("SM5_MISSILE_WEIGHT_MU", 0.01, 2.0)
-        SM5_MISSILE_WEIGHT_SIGMA = trial.suggest_float("SM5_MISSILE_WEIGHT_SIGMA", 0.01, 2.0)
-        SM5_MISSILE_MEDIC_WEIGHT_MU = trial.suggest_float("SM5_MISSILE_MEDIC_WEIGHT_MU", 0.01, 2.0)
-        SM5_MISSILE_MEDIC_WEIGHT_SIGMA = trial.suggest_float("SM5_MISSILE_MEDIC_WEIGHT_SIGMA", 0.01, 2.0)
+        # normal hit
+        SM5_HIT_WEIGHT_MU = trial.suggest_float("SM5_HIT_WEIGHT_MU", 0.01, 0.35, log=True)
+        SM5_HIT_WEIGHT_SIGMA = SM5_HIT_WEIGHT_MU * trial.suggest_float("SM5_HIT_SIGMA_RATIO", 0.1, 1.0, log=True)
+
+        # medic hit multipliers
+        medic_mu_mult = trial.suggest_float("SM5_HIT_MEDIC_MU_MULT", 0.5, 3.0, log=True)
+        medic_sigma_mult = trial.suggest_float("SM5_HIT_MEDIC_SIGMA_MULT", 0.5, 2.0, log=True)
+        SM5_HIT_MEDIC_WEIGHT_MU = SM5_HIT_WEIGHT_MU * medic_mu_mult
+        SM5_HIT_MEDIC_WEIGHT_SIGMA = SM5_HIT_WEIGHT_SIGMA * medic_sigma_mult
+
+        # missile multipliers
+        missile_mu_mult = trial.suggest_float("SM5_MISSILE_MU_MULT", 1.0, 4.0, log=True)
+        missile_sigma_mult = trial.suggest_float("SM5_MISSILE_SIGMA_MULT", 0.5, 2.5, log=True)
+        SM5_MISSILE_WEIGHT_MU = SM5_HIT_WEIGHT_MU * missile_mu_mult
+        SM5_MISSILE_WEIGHT_SIGMA = SM5_HIT_WEIGHT_SIGMA * missile_sigma_mult
+
+        # medic missile multipliers (auto-calculated from medic and missile multipliers)
+        SM5_MISSILE_MEDIC_WEIGHT_MU = SM5_HIT_WEIGHT_MU * missile_mu_mult * medic_mu_mult
+        SM5_MISSILE_MEDIC_WEIGHT_SIGMA = SM5_HIT_WEIGHT_SIGMA * missile_sigma_mult * medic_sigma_mult
 
         model = cls(
             BETA, TAU, SM5_HIT_WEIGHT_MU, SM5_HIT_WEIGHT_SIGMA,
@@ -219,42 +261,41 @@ class EncounterOpenSkillModel(OpenSkillModel):
             SM5_MISSILE_MEDIC_WEIGHT_MU, SM5_MISSILE_MEDIC_WEIGHT_SIGMA
         )
 
-        for i, game in enumerate(dataset):
-            team1, team2 = game.team1_enum, game.team2_enum
-            prediction = model.predict(game) # (team1_win, team2_win)
-            winner = game.winner # Team object
+        warmup_end = int(len(dataset) * cls.train_split[0])
+        val_end = int(len(dataset) * (cls.train_split[0] + cls.train_split[1]))
 
-            correct = winner == team1 if prediction[0] > prediction[1] else winner == team2
+        for i, game in enumerate(dataset[:val_end]):
+            if i >= warmup_end:
+                team1, team2 = game.team1_enum, game.team2_enum
+                prob_team1, prob_team2 = model.predict(game)
+                # find winner
+                winner = game.winner # Team object
 
-            if correct:
-                correct_predictions += 1
+                correct = winner == team1 if prob_team1 > prob_team2 else winner == team2
 
-            if winner == team1:
-                actual_outcome = [1.0, 0.0]
-            elif winner == team2:
-                actual_outcome = [0.0, 1.0]
-            else:
-                actual_outcome = [0.5, 0.5]
+                if correct:
+                    correct_predictions += 1
 
-            eps = 1e-15
-            p0 = min(max(prediction[0], eps), 1 - eps)
-            p1 = min(max(prediction[1], eps), 1 - eps)
-
-            log_loss_score = -(
-                actual_outcome[0] * math.log(p0) + actual_outcome[1] * math.log(p1)
-            )
-            total_log_loss += log_loss_score
+                # actual_outcome is 1 if team1 wins, 0 if team2 wins, and 0.5 if draw
+                if winner == team1:
+                    actual_outcome = 1.0
+                elif winner == team2:
+                    actual_outcome = 0.0
+                else:
+                    actual_outcome = 0.5
+                
+                y_pred.append(prob_team1)
+                y_true.append(actual_outcome)
 
             model.rate(game)
+                
+        y_true = np.array(y_true)
+        y_pred = np.array(y_pred)
 
-            if i > 0 and i % 50 == 0:
-                # report intermediate results for pruning
-                intermediate_llss = 1 - (total_log_loss / i) / 0.693
-                trial.report(intermediate_llss, i)
-                if trial.should_prune():
-                    raise optuna.exceptions.TrialPruned()
-        
-        return 1 - (total_log_loss / len(dataset)) / 0.693 # return log loss skill score
+        bs_model = np.mean((y_pred - y_true) ** 2)
+        bs_ref = np.mean((0.5 - y_true) ** 2) # baseline
+
+        return 1.0 - (bs_model / bs_ref)
 
 # encounter-based PlackettLuce model
 class EncounterPlackettLuceModel(EncounterOpenSkillModel):

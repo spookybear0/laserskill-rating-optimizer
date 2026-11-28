@@ -7,7 +7,7 @@ from models.base import BaseModel
 from data import GameData
 import time
 import optuna
-import math
+import numpy as np
 
 # general model for using any openskill model
 class OpenSkillModel(BaseModel):
@@ -91,67 +91,61 @@ class OpenSkillModel(BaseModel):
         Function that measures the performance of the rating model
         by comparing model predictions to actual results.
 
-        returns the average log loss skill score across all games in the dataset.
+        returns the average brier skill score across all games in the dataset.
         """
 
-        total_log_loss = 0.0
+        y_true = []
+        y_pred = []
+
         correct_predictions = 0
 
         # set up model and parameters
 
-        BETA = trial.suggest_float("BETA", 0.1, 20.0)
-        TAU = trial.suggest_float("TAU", 0.01, 0.5)
+        BETA = trial.suggest_float("BETA", 0.1, 20.0, log=True)
+        TAU = trial.suggest_float("TAU", 0.01, 1.0, log=True)
 
         model = cls(
             BETA, TAU
         )
 
-        # print params
-
-        #print(f"Testing model with parameters: {BETA=}, {TAU=}")
-
-        # loop through the sample of games and rate each game,
-        # while keeping track of player's ratings
-        # use what the model's learned this far to predict the outcome.
-
-        # then compare that to the actual outcome and update the fitness score accordingly.
-        # (fitness score is impacted by how far off the model's prediction was from the actual outcome)
-
         t1 = time.time()    
 
         for i, game in enumerate(dataset):
+            # break if we are past the training split
+            if i >= len(dataset)*cls.train_split[0] + len(dataset)*cls.train_split[1]:
+                break
             team1, team2 = game.team1_enum, game.team2_enum
-            prediction = model.predict(game) # (team1_win, team2_win)
+            prob_team1, prob_team2 = model.predict(game)
             # find winner
             winner = game.winner # Team object
 
-            correct = winner == team1 if prediction[0] > prediction[1] else winner == team2
+            correct = winner == team1 if prob_team1 > prob_team2 else winner == team2
 
             if correct:
                 correct_predictions += 1
 
-            # use log loss to measure accuracy of prediction
-
-            # log loss = - (actual_outcome * log(predicted_probability) + (1 - actual_outcome) * log(1 - predicted_probability))
-
+            # actual_outcome is 1 if team1 wins, 0 if team2 wins, and 0.5 if draw
             if winner == team1:
-                actual_outcome = [1.0, 0.0]
+                actual_outcome = 1.0
             elif winner == team2:
-                actual_outcome = [0.0, 1.0]
+                actual_outcome = 0.0
             else:
-                actual_outcome = [0.5, 0.5]
+                actual_outcome = 0.5
 
-            eps = 1e-15
-            p0 = min(max(prediction[0], eps), 1 - eps)
-            p1 = min(max(prediction[1], eps), 1 - eps)
-
-            log_loss_score = -(
-                actual_outcome[0] * math.log(p0) + actual_outcome[1] * math.log(p1)
-            )
-            total_log_loss += log_loss_score
+            y_pred.append(prob_team1)
+            y_true.append(actual_outcome)
 
             model.rate(game)
-        return 1 - (total_log_loss / len(dataset)) / 0.693 # return log loss skill score
+        
+        y_true = np.array(y_true)
+        y_pred = np.array(y_pred)
+
+        bs_model = np.mean((y_pred - y_true) ** 2)
+        bs_ref = np.mean((0.5 - y_true) ** 2) # baseline
+
+        bss = 1.0 - (bs_model / bs_ref)
+        
+        return bss
 
 # game-level PlackettLuce model
 class PlackettLuceModel(OpenSkillModel):

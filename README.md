@@ -12,7 +12,7 @@ The goal of this project is to find the model that most accurately predicts the 
 
 To find the best possible model for [LaserSkill](https://github.com/spookybear0/laserskill) and improve its goal of finding players accurate skill for the purpose of predicting future game outcomes and team building. This project allows me to easily optimize, test, and compare new and existing models.
 
-## Example Results (Log Loss Skill Score)
+## Example Results (Brier Skill Score)
 
 ![](docs/img/model_comparison.png)
 ![](docs/img/model_optimization_history.png)
