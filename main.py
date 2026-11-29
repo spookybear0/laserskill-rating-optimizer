@@ -78,6 +78,7 @@ models_default_params = {
         "SM5_HIT_MEDIC_SIGMA_MULT": SM5_HIT_MEDIC_WEIGHT_SIGMA / SM5_HIT_WEIGHT_SIGMA,
         "SM5_MISSILE_MU_MULT": SM5_MISSILE_WEIGHT_MU / SM5_HIT_WEIGHT_MU,
         "SM5_MISSILE_SIGMA_MULT": SM5_MISSILE_WEIGHT_SIGMA / SM5_HIT_WEIGHT_SIGMA,
+        "MARGIN": 0.0
     },
     "openskill_pl": {"BETA": BETA, "TAU": TAU},
 }
@@ -302,19 +303,16 @@ def compare_command(dataset: str, param_dataset: Optional[str]):
         # get performance for default params
         unopt_params = models_default_params[model_short_names[model_name]]
         unopt_score = model_class.model_performance(
-            target_games, optuna.trial.FixedTrial(unopt_params)
+            target_games, optuna.trial.FixedTrial(unopt_params), validate=True
         )
 
         # get performance for best params
         completed_trials = [t for t in study.trials if t.state == optuna.trial.TrialState.COMPLETE]
         if completed_trials and unopt_params:
             best_trial = study.best_trial
-            if param_dataset == dataset:
-                opt_score = best_trial.value
-            else:
-                opt_score = model_class.model_performance(
-                    target_games, optuna.trial.FixedTrial(best_trial.params)
-                )
+            opt_score = model_class.model_performance(
+                target_games, optuna.trial.FixedTrial(best_trial.params), validate=True
+            )
             best_params = best_trial.params
         else:
             opt_score = None

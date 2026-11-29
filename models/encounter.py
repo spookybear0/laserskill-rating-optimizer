@@ -230,11 +230,14 @@ class EncounterOpenSkillModel(OpenSkillModel):
     
     @classmethod
     def model_performance(
-        cls, dataset: list[GameData], trial: optuna.trial.Trial
+        cls, dataset: list[GameData], trial: optuna.trial.Trial, validate: bool = False
     ):
         """
         Function that measures the performance of the rating model
         by comparing model predictions to actual results.
+
+        validate is a boolean that indicates whether to use the validation set or the training set for evaluation.
+        if True, it will only count games in the validation set (after the warmup period) for evaluation.
 
         Returns the brier skill score across all games in the dataset.
         """
@@ -268,7 +271,7 @@ class EncounterOpenSkillModel(OpenSkillModel):
         SM5_MISSILE_MEDIC_WEIGHT_MU = SM5_HIT_WEIGHT_MU * missile_mu_mult * medic_mu_mult
         SM5_MISSILE_MEDIC_WEIGHT_SIGMA = SM5_HIT_WEIGHT_SIGMA * missile_sigma_mult * medic_sigma_mult
 
-        MARGIN = trial.suggest_float("MARGIN", 0.1, 2.5, log=True)
+        MARGIN = trial.suggest_float("MARGIN", 0.1, 2.5)
 
         model = cls(
             BETA, TAU, SM5_HIT_WEIGHT_MU, SM5_HIT_WEIGHT_SIGMA,
@@ -278,8 +281,14 @@ class EncounterOpenSkillModel(OpenSkillModel):
             MARGIN
         )
 
-        warmup_end = int(len(dataset) * cls.train_split[0])
-        val_end = int(len(dataset) * (cls.train_split[0] + cls.train_split[1]))
+        if validate:
+            # warmup on first part of training split and validate on train_split[2]%
+            warmup_end = int(len(dataset) * (cls.train_split[0] + cls.train_split[1]))
+            val_end = len(dataset)
+        else:
+            warmup_end = int(len(dataset) * cls.train_split[0])
+            val_end = int(len(dataset) * (cls.train_split[0] + cls.train_split[1]))
+        
 
         for i, game in enumerate(dataset[:val_end]):
             if i >= warmup_end:

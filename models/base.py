@@ -9,7 +9,7 @@ class BaseModel(ABC):
     # dict of player ratings {id: rating}, player id to rating object
     # default is base rating
     players: DefaultDict[str, type]
-    train_split: Tuple[float, float, float] = (0.2, 0.6, 0.2) # warmup, train, test split
+    train_split: Tuple[float, float, float] = (0.2, 0.6, 0.2) # warmup, train, validate split
 
     @abstractmethod
     def rate(self, game: GameData) -> None:
@@ -29,7 +29,7 @@ class BaseModel(ABC):
 
     @classmethod
     @abstractmethod
-    def model_performance(cls, dataset: list[GameData], trial: optuna.trial.Trial):
+    def model_performance(cls, dataset: list[GameData], trial: optuna.trial.Trial, validate: bool = False):
         """
         Abstract method to measure the performance of the rating model
         by comparing model predictions to actual results.
@@ -48,7 +48,7 @@ class ControlModel(BaseModel):
         return (0.5, 0.5)
 
     @classmethod
-    def model_performance(cls, dataset: list[GameData], trial: optuna.trial.Trial):
+    def model_performance(cls, dataset: list[GameData], trial: optuna.trial.Trial, validate: bool = False):
         """
         Function that measures the performance of the rating model
         by comparing model predictions to actual results.
@@ -64,35 +64,38 @@ class ControlModel(BaseModel):
         # set up model and parameters
         model = cls()
 
-        t1 = time.time()
+        if validate:
+            # warmup on first part of training split and validate on train_split[2]%
+            warmup_end = int(len(dataset) * (cls.train_split[0] + cls.train_split[1]))
+            val_end = len(dataset)
+        else:
+            warmup_end = int(len(dataset) * cls.train_split[0])
+            val_end = int(len(dataset) * (cls.train_split[0] + cls.train_split[1]))
 
-        for i, game in enumerate(dataset):
-            # break if we are past the training split
-            if i >= len(dataset)*cls.train_split[0] + len(dataset)*cls.train_split[1]:
-                break
-            team1, team2 = game.team1_enum, game.team2_enum
-            prob_team1, prob_team2 = model.predict(game)
-            # find winner
-            winner = game.winner # Team object
+        for i, game in enumerate(dataset[:val_end]):
+            if i >= warmup_end:
+                team1, team2 = game.team1_enum, game.team2_enum
+                prob_team1, prob_team2 = model.predict(game)
+                # find winner
+                winner = game.winner # Team object
 
-            correct = winner == team1 if prob_team1 > prob_team2 else winner == team2
+                correct = winner == team1 if prob_team1 > prob_team2 else winner == team2
 
-            if correct:
-                correct_predictions += 1
+                if correct:
+                    correct_predictions += 1
 
-            # use brier score to measure accuracy of prediction
+                # use brier score to measure accuracy of prediction
 
-            # actual_outcome is 1 if team1 wins, 0 if team2 wins, and 0.5 if draw
-            if winner == team1:
-                actual_outcome = 1.0
-            elif winner == team2:
-                actual_outcome = 0.0
-            else:
-                actual_outcome = 0.5
+                # actual_outcome is 1 if team1 wins, 0 if team2 wins, and 0.5 if draw
+                if winner == team1:
+                    actual_outcome = 1.0
+                elif winner == team2:
+                    actual_outcome = 0.0
+                else:
+                    actual_outcome = 0.5
 
-            y_pred.append(prob_team1)
-            y_true.append(actual_outcome)
-
+                y_pred.append(prob_team1)
+                y_true.append(actual_outcome)
             model.rate(game)
 
         y_true = np.array(y_true)

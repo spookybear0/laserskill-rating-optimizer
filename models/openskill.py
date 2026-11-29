@@ -85,7 +85,7 @@ class OpenSkillModel(BaseModel):
     
     @classmethod
     def model_performance(
-        cls, dataset: list[GameData], trial: optuna.trial.Trial
+        cls, dataset: list[GameData], trial: optuna.trial.Trial, validate: bool = False
     ):
         """
         Function that measures the performance of the rating model
@@ -108,32 +108,36 @@ class OpenSkillModel(BaseModel):
             BETA, TAU
         )
 
-        t1 = time.time()    
+        if validate:
+            # warmup on first part of training split and validate on train_split[2]%
+            warmup_end = int(len(dataset) * (cls.train_split[0] + cls.train_split[1]))
+            val_end = len(dataset)
+        else:
+            warmup_end = int(len(dataset) * cls.train_split[0])
+            val_end = int(len(dataset) * (cls.train_split[0] + cls.train_split[1]))
 
-        for i, game in enumerate(dataset):
-            # break if we are past the training split
-            if i >= len(dataset)*cls.train_split[0] + len(dataset)*cls.train_split[1]:
-                break
-            team1, team2 = game.team1_enum, game.team2_enum
-            prob_team1, prob_team2 = model.predict(game)
-            # find winner
-            winner = game.winner # Team object
+        for i, game in enumerate(dataset[:val_end]):
+            if i >= warmup_end:
+                team1, team2 = game.team1_enum, game.team2_enum
+                prob_team1, prob_team2 = model.predict(game)
+                # find winner
+                winner = game.winner # Team object
 
-            correct = winner == team1 if prob_team1 > prob_team2 else winner == team2
+                correct = winner == team1 if prob_team1 > prob_team2 else winner == team2
 
-            if correct:
-                correct_predictions += 1
+                if correct:
+                    correct_predictions += 1
 
-            # actual_outcome is 1 if team1 wins, 0 if team2 wins, and 0.5 if draw
-            if winner == team1:
-                actual_outcome = 1.0
-            elif winner == team2:
-                actual_outcome = 0.0
-            else:
-                actual_outcome = 0.5
+                # actual_outcome is 1 if team1 wins, 0 if team2 wins, and 0.5 if draw
+                if winner == team1:
+                    actual_outcome = 1.0
+                elif winner == team2:
+                    actual_outcome = 0.0
+                else:
+                    actual_outcome = 0.5
 
-            y_pred.append(prob_team1)
-            y_true.append(actual_outcome)
+                y_pred.append(prob_team1)
+                y_true.append(actual_outcome)
 
             model.rate(game)
         

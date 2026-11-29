@@ -20,7 +20,7 @@ class MVPModel(BaseModel):
         pass
 
     @classmethod
-    def model_performance(cls, dataset: list[GameData], trial: optuna.trial.Trial):
+    def model_performance(cls, dataset: list[GameData], trial: optuna.trial.Trial, validate: bool = False):
         """
         Abstract method to measure the performance of the rating model
         by comparing model predictions to actual results.
