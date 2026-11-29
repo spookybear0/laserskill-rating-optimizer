@@ -18,12 +18,15 @@ def analyze_encounter_trial(trial: optuna.trial.Trial, model_cls: Any, dataset: 
     missile_medic_mu = hit_mu * p["SM5_MISSILE_MU_MULT"] * p["SM5_HIT_MEDIC_MU_MULT"]
     missile_medic_sigma = hit_sigma * p["SM5_MISSILE_SIGMA_MULT"] * p["SM5_HIT_MEDIC_SIGMA_MULT"]
 
+    margin = p.get("SM5_MARGIN", 0.0)
+
     model = model_cls(
         p["BETA"], p["TAU"],
         hit_mu, hit_sigma,
         medic_mu, medic_sigma,
         missile_mu, missile_sigma,
         missile_medic_mu, missile_medic_sigma,
+        margin=margin,
     )
 
     warmup_end = int(len(dataset) * model.train_split[0])
@@ -50,16 +53,21 @@ def analyze_encounter_trial(trial: optuna.trial.Trial, model_cls: Any, dataset: 
         f"10th%: {np.percentile(mus, 10):.2f} | 90th%: {np.percentile(mus, 90):.2f} | Max: {mus.max():.2f}")
     print(f"Mean Sigma: {sigmas.mean():.2f} (Min: {sigmas.min():.2f}, Max: {sigmas.max():.2f})")
 
-    # print the top 10 players by mu
+    # print the top 10 players by ordinal
 
-    top_players = sorted(model.players.items(), key=lambda x: x[1]["global"]["sm5"]["mu"], reverse=True)[:10]
+    top_players = sorted(
+        model.players.items(),
+        key=lambda x: x[1]["global"]["sm5"]["mu"] - 3 * x[1]["global"]["sm5"]["sigma"],
+        reverse=True
+    )[:10]
 
-    print("\n--- Top 10 Players by mu ---")
-    print(f"{'Player ID':<15} {'mu':<10} {'sigma':<10}")
+    print("\n--- Top 10 Players by Ordinal (mu - 3*sigma) ---")
+    print(f"{'Player ID':<15} {'Ordinal':<15} {'mu':<10} {'sigma':<10}")
     for player_id, data in top_players:
         mu = data["global"]["sm5"]["mu"]
         sigma = data["global"]["sm5"]["sigma"]
-        print(f"{player_id:<15} {mu:<10.2f} {sigma:<10.2f}")
+        ordinal = mu - 3 * sigma
+        print(f"{player_id:<15} {ordinal:<15.2f} {mu:<10.2f} {sigma:<10.2f}")
 
     check_per_site_drift(model, dataset[:val_end], min_games=10)
 
