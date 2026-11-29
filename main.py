@@ -5,6 +5,7 @@ import django
 from models.base import BaseModel, ControlModel
 from models.encounter import EncounterPlackettLuceModel, EncounterBradleyTerryModel, EncounterThurstoneMostellerModel
 from models.openskill import PlackettLuceModel, BradleyTerryModel, ThurstoneMostellerModel
+from laserskill.models import SM5Game
 import click
 import logging
 import pandas as pd
@@ -24,7 +25,6 @@ if inner_folder not in sys.path:
 os.environ.setdefault("DJANGO_SETTINGS_MODULE", "laserskill.settings")
 django.setup()
 
-from laserskill.rating import BETA, TAU, SM5_HIT_WEIGHT_MU, SM5_HIT_WEIGHT_SIGMA, SM5_HIT_MEDIC_WEIGHT_MU, SM5_HIT_MEDIC_WEIGHT_SIGMA, SM5_MISSILE_WEIGHT_MU, SM5_MISSILE_WEIGHT_SIGMA, SM5_MISSILE_MEDIC_WEIGHT_MU, SM5_MISSILE_MEDIC_WEIGHT_SIGMA
 import seaborn as sns
 import matplotlib
 matplotlib.use("TkAgg")
@@ -58,14 +58,29 @@ models = {
     "openskill_tm": ThurstoneMostellerModel
 }
 
+# default parameters for each model
+BETA = 25 / 6
+TAU = 25 / 275
+SM5_HIT_WEIGHT_MU = 0.02
+SM5_HIT_WEIGHT_SIGMA = 0.01
+SM5_HIT_MEDIC_WEIGHT_MU = 0.04
+SM5_HIT_MEDIC_WEIGHT_SIGMA = 0.01
+SM5_MISSILE_WEIGHT_MU = 0.05
+SM5_MISSILE_WEIGHT_SIGMA = 0.01
+SM5_MISSILE_MEDIC_WEIGHT_MU = 0.1
+SM5_MISSILE_MEDIC_WEIGHT_SIGMA = 0.01
+
 models_default_params = {
     "control": {},
     "encounter_pl": {
-        "BETA": BETA, "TAU": TAU,
-        "SM5_HIT_WEIGHT_MU": SM5_HIT_WEIGHT_MU, "SM5_HIT_WEIGHT_SIGMA": SM5_HIT_WEIGHT_SIGMA,
-        "SM5_HIT_MEDIC_WEIGHT_MU": SM5_HIT_MEDIC_WEIGHT_MU, "SM5_HIT_MEDIC_WEIGHT_SIGMA": SM5_HIT_MEDIC_WEIGHT_SIGMA,
-        "SM5_MISSILE_WEIGHT_MU": SM5_MISSILE_WEIGHT_MU, "SM5_MISSILE_WEIGHT_SIGMA": SM5_MISSILE_WEIGHT_SIGMA,
-        "SM5_MISSILE_MEDIC_WEIGHT_MU": SM5_MISSILE_MEDIC_WEIGHT_MU, "SM5_MISSILE_MEDIC_WEIGHT_SIGMA": SM5_MISSILE_MEDIC_WEIGHT_SIGMA,
+        "BETA": BETA,
+        "TAU": TAU,
+        "SM5_HIT_WEIGHT_MU": SM5_HIT_WEIGHT_MU,
+        "SM5_HIT_SIGMA_RATIO": SM5_HIT_WEIGHT_SIGMA / SM5_HIT_WEIGHT_MU,
+        "SM5_HIT_MEDIC_MU_MULT": SM5_HIT_MEDIC_WEIGHT_MU / SM5_HIT_WEIGHT_MU,
+        "SM5_HIT_MEDIC_SIGMA_MULT": SM5_HIT_MEDIC_WEIGHT_SIGMA / SM5_HIT_WEIGHT_SIGMA,
+        "SM5_MISSILE_MU_MULT": SM5_MISSILE_WEIGHT_MU / SM5_HIT_WEIGHT_MU,
+        "SM5_MISSILE_SIGMA_MULT": SM5_MISSILE_WEIGHT_SIGMA / SM5_HIT_WEIGHT_SIGMA,
     },
     "openskill_pl": {"BETA": BETA, "TAU": TAU},
 }
@@ -227,8 +242,6 @@ def optimize_command(model: str, plot: bool, dataset: str, max_iter: int = 100):
 @click.option("--start_time", default=None, help="Filter games by start_time (YYYY-MM-DD)")
 @click.option("--end_time", default=None, help="Filter games by end_time (YYYY-MM-DD)")
 def save_dataset_command(name: str, site_id: Optional[str], start_time: Optional[str], end_time: Optional[str]):
-    from laserskill.models import SM5Game
-
     games = SM5Game.objects.filter(ranked=True).order_by("start_time")
 
     if site_id:
@@ -252,80 +265,81 @@ def save_dataset_command(name: str, site_id: Optional[str], start_time: Optional
     click.echo(f"Saved dataset {name} with {games.count()} games to datasets/{name}.pkl")
 
 @cli.command("compare")
-@click.option("--dataset", default="loveland_recent6m", help="Dataset to use for comparison, located at datasets/{dataset}.pkl")
-@click.option("--param_dataset", default=None, help="Dataset to use for getting most recent parameters for each model, located at datasets/{param_dataset}.pkl")
+@click.option("--dataset", default="loveland_recent6m", help="Dataset to evaluate on, located at datasets/{dataset}.pkl")
+@click.option("--param_dataset", default=None, help="Dataset DB to pull best parameters from, located at results/{param_dataset}.db")
 def compare_command(dataset: str, param_dataset: Optional[str]):
     sns.set_theme("talk", "darkgrid")
     plt.style.use("dark_background")
 
-    click.echo(f"Comparing models using dataset {dataset}{f' and parameters from dataset {param_dataset}' if param_dataset else ''}")
-
     param_dataset = param_dataset or dataset
+    click.echo(
+        f"Comparing models using dataset '{dataset}'"
+        f"{f' with parameters from {param_dataset}.db' if param_dataset != dataset else ''}"
+    )
 
-    if param_dataset == dataset:
-        param_dataset_games = load_dataset(f"datasets/{dataset}.pkl")
-    else:
-        param_dataset_games = load_dataset(f"datasets/{param_dataset}.pkl")
-    
-    # for file in results/
+    # load --dataset
+    target_games = load_dataset(f"datasets/{dataset}.pkl")
+    storage_url = f"sqlite:///results/{param_dataset}.db"
 
     results = OrderedDict()
 
-    # get most recent params and best score for each model in results/*.db
-    # if param_dataset is different, we should get the params from that dataset
-    # and then test the models on the dataset specified by --dataset
+    # find all studies inside results/{param_dataset}.db
+    summaries = optuna.get_all_study_summaries(storage=storage_url)
 
-    # TODO: update for new format
-
-    for file in os.listdir(f"results/{param_dataset}"):
-        if not file.endswith(".db"):
+    for summary in summaries:
+        study_name = summary.study_name
+        # get model_name from "{model_name}_{param_dataset}_optimization"
+        suffix = f"_{param_dataset}_optimization"
+        if not study_name.endswith(suffix):
             continue
 
-        model_name = file[:-3] # remove .db
-
-        study = optuna.load_study(
-            study_name=f"{model_name}_{param_dataset}_optimization",
-            storage=f"sqlite:///results/{param_dataset}/{file}"
-        )
-
-        best_trial = study.best_trial
+        model_name = study_name[: -len(suffix)]
+        if model_name not in globals():
+            click.echo(f"Skipping unknown model class: {model_name}")
+            continue
 
         model_class = globals()[model_name]
+        study = optuna.load_study(study_name=study_name, storage=storage_url)
 
-
+        # get performance for default params
         unopt_params = models_default_params[model_short_names[model_name]]
-        unopt_score = model_class.model_performance(param_dataset_games, optuna.trial.FixedTrial(unopt_params))
+        unopt_score = model_class.model_performance(
+            target_games, optuna.trial.FixedTrial(unopt_params)
+        )
 
-        if param_dataset == dataset:
-            results[model_name] = (unopt_score, best_trial.value)
-            score = best_trial.value
+        # get performance for best params
+        completed_trials = [t for t in study.trials if t.state == optuna.trial.TrialState.COMPLETE]
+        if completed_trials and unopt_params:
+            best_trial = study.best_trial
+            if param_dataset == dataset:
+                opt_score = best_trial.value
+            else:
+                opt_score = model_class.model_performance(
+                    target_games, optuna.trial.FixedTrial(best_trial.params)
+                )
+            best_params = best_trial.params
         else:
-            # create model with best params
-            models_default_params
-            model = model_class(*best_trial.params.values())
+            opt_score = None
+            best_params = {}
 
-            # evaluate on test dataset
-            score = model.model_performance(param_dataset_games, best_trial)
+        results[model_name] = (unopt_score, opt_score)
 
-            results[model_name] = (unopt_score, score)
+        opt_str = f"{opt_score:.4f}" if opt_score is not None else "N/A"
+        print(f"Model: {model_name} | Optimized Score: {opt_str} | Default Score: {unopt_score:.4f}")
+        if best_params:
+            print(f"Best Parameters: {best_params}")
 
-        print(f"Model: {model_name}, Best Score: {score:.4f}, Unoptimized Score: {unopt_score:.4f}")
-        print(f"Best Parameters: {best_trial.params}")
-            
-    # to pandas
+    # create a dataframe for plotting
     plot_data = []
-    for model, scores in results.items():
-        model = model.replace("Model", "")
-        if scores[1] is not None:
-            plot_data.append({"Model": model, "Score": scores[1], "Type": "Optimized"})
-        plot_data.append({"Model": model, "Score": scores[0], "Type": "Non-Optimized"})
+    for model, (unopt_score, opt_score) in results.items():
+        clean_name = model.replace("Model", "")
+        if opt_score is not None:
+            plot_data.append({"Model": clean_name, "Score": opt_score, "Type": "Optimized"})
+        plot_data.append({"Model": clean_name, "Score": unopt_score, "Type": "Default"})
 
-    df_plot = pd.DataFrame(plot_data)
+    df_plot = pd.DataFrame(plot_data).sort_values(by="Score", ascending=False)
 
-    # sort by score
-    df_plot = df_plot.sort_values(by="Score", ascending=False)
-
-    # paired bar chart
+    # plot the results using seaborn barplot
     fig, ax = plt.subplots(figsize=(11, 6))
 
     sns.barplot(
@@ -338,11 +352,7 @@ def compare_command(dataset: str, param_dataset: Optional[str]):
         dodge=True,
     )
 
-    title_suffix = (
-        f"\n(optimized using: {param_dataset})"
-        if param_dataset != dataset
-        else ""
-    )
+    title_suffix = f"\n(parameters tuned on: {param_dataset})" if param_dataset != dataset else ""
     ax.set_title(f"Model Performance Comparison on {dataset}{title_suffix}")
     ax.set_ylabel("Model")
     ax.set_xlabel("Brier Skill Score (Higher is Better)")
