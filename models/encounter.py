@@ -21,7 +21,8 @@ class EncounterOpenSkillModel(OpenSkillModel):
                  sm5_hit_weight_mu: float, sm5_hit_weight_sigma: float,
                  sm5_hit_medic_weight_mu: float, sm5_hit_medic_weight_sigma: float,
                  sm5_missile_weight_mu: float, sm5_missile_weight_sigma: float,
-                 sm5_missile_medic_weight_mu: float, sm5_missile_medic_weight_sigma: float):
+                 sm5_missile_medic_weight_mu: float, sm5_missile_medic_weight_sigma: float,
+                 margin: float):
         self.BETA = beta
         self.TAU = tau
         self.SM5_HIT_WEIGHT_MU = sm5_hit_weight_mu
@@ -33,6 +34,9 @@ class EncounterOpenSkillModel(OpenSkillModel):
         self.SM5_MISSILE_MEDIC_WEIGHT_MU = sm5_missile_medic_weight_mu
         self.SM5_MISSILE_MEDIC_WEIGHT_SIGMA = sm5_missile_medic_weight_sigma
 
+        self.MARGIN = margin
+        self.SCORE_SCALE = 5000.0
+
         from laserskill.rating import BLANK_RATING_PER_SITE
 
         # entity_id: rating_dict
@@ -40,7 +44,10 @@ class EncounterOpenSkillModel(OpenSkillModel):
             "global": deepcopy(BLANK_RATING_PER_SITE),
         })
 
-        self.model = self.model(beta=self.BETA, tau=self.TAU)
+        # don't increase uncertainty for individual encounters, only for overall game result
+        self.encounter_model = self.model(beta=self.BETA, tau=0, limit_sigma=True)
+        # normal model for overall game result
+        self.match_model = self.model(beta=self.BETA, tau=self.TAU, margin=self.MARGIN, limit_sigma=True)
 
     def rate(self, game: GameData) -> None:
         """
@@ -50,6 +57,21 @@ class EncounterOpenSkillModel(OpenSkillModel):
         """
         from laserskill.models import EventType, IntRole
         from laserskill.rating import BLANK_RATING_PER_SITE
+
+        def get_normalized_scores(game) -> list[float]:
+            raw1 = float(game.team1_score or 0)
+            raw2 = float(game.team2_score or 0)
+            norm_diff = (raw1 - raw2) / self.SCORE_SCALE
+
+            if game.winner == game.team1_enum:
+                norm_diff = max(norm_diff, 0.25)
+            elif game.winner == game.team2_enum:
+                norm_diff = min(norm_diff, -0.25)
+            else:
+                return [0.0, 0.0]
+
+            norm_diff = float(np.clip(norm_diff, -3.0, 3.0))
+            return [norm_diff, 0.0] if norm_diff > 0 else [0.0, -norm_diff]
 
         # assume the game is ranked
 
@@ -89,15 +111,12 @@ class EncounterOpenSkillModel(OpenSkillModel):
 
             # global
 
-            global_out = self.model.rate(
+            global_out = self.encounter_model.rate(
                 [
                     [self.rating(shooter_rating["global"]["sm5"]["mu"], shooter_rating["global"]["sm5"]["sigma"])],
                     [self.rating(target_rating["global"]["sm5"]["mu"], target_rating["global"]["sm5"]["sigma"])]
                 ],
                 ranks=[0, 1],
-                # don't increase uncertainty for individual encounters, only for overall game result
-                tau=0,
-                limit_sigma=True
             )
 
             is_target_medic = encounter.target_role and IntRole(encounter.target_role) == IntRole.MEDIC
@@ -188,14 +207,9 @@ class EncounterOpenSkillModel(OpenSkillModel):
 
         # general ratings
 
-        if game.winner == game.team1_enum:
-            ranks = [0, 1] # team 1 won, team 2 lost
-        elif game.winner == game.team2_enum:
-            ranks = [1, 0] # team 2 won, team 1 lost
-        else:
-            ranks = [0, 0] # tie
+        scores = get_normalized_scores(game)
         
-        team1_general_new, team2_general_new = self.model.rate([team1_rating, team2_rating], ranks=ranks)
+        team1_general_new, team2_general_new = self.match_model.rate([team1_rating, team2_rating], scores=scores)
 
         for entity_id, rating in zip(team1, team1_general_new):
             if entity_id is None:
@@ -254,11 +268,14 @@ class EncounterOpenSkillModel(OpenSkillModel):
         SM5_MISSILE_MEDIC_WEIGHT_MU = SM5_HIT_WEIGHT_MU * missile_mu_mult * medic_mu_mult
         SM5_MISSILE_MEDIC_WEIGHT_SIGMA = SM5_HIT_WEIGHT_SIGMA * missile_sigma_mult * medic_sigma_mult
 
+        MARGIN = trial.suggest_float("MARGIN", 0.1, 2.5, log=True)
+
         model = cls(
             BETA, TAU, SM5_HIT_WEIGHT_MU, SM5_HIT_WEIGHT_SIGMA,
             SM5_HIT_MEDIC_WEIGHT_MU, SM5_HIT_MEDIC_WEIGHT_SIGMA,
             SM5_MISSILE_WEIGHT_MU, SM5_MISSILE_WEIGHT_SIGMA,
-            SM5_MISSILE_MEDIC_WEIGHT_MU, SM5_MISSILE_MEDIC_WEIGHT_SIGMA
+            SM5_MISSILE_MEDIC_WEIGHT_MU, SM5_MISSILE_MEDIC_WEIGHT_SIGMA,
+            MARGIN
         )
 
         warmup_end = int(len(dataset) * cls.train_split[0])

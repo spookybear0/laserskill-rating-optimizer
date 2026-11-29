@@ -93,7 +93,7 @@ The encounter-based models use OpenSkill as a backend, but also considers every 
 * **Options**
   * --model [control|encounter_pl|encounter_bt|encounter_tm|openskill_pl|openskill_bt|openskill_tm]
 
-  * --plot (Flag, Plot optimization history)
+  * --plot_off (Flag, Disable plot optimization history)
 
   * --dataset TEXT (Dataset to use for optimization, located at datasets/{dataset}.pkl)
 

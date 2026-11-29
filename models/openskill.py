@@ -81,7 +81,7 @@ class OpenSkillModel(BaseModel):
                 self.players[entity_id]["global"]["sm5"]["sigma"]
             ))
         
-        return self.model.predict_win([team1, team2])
+        return self.match_model.predict_win([team1, team2])
     
     @classmethod
     def model_performance(

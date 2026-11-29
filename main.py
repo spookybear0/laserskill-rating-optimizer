@@ -5,7 +5,6 @@ import django
 from models.base import BaseModel, ControlModel
 from models.encounter import EncounterPlackettLuceModel, EncounterBradleyTerryModel, EncounterThurstoneMostellerModel
 from models.openskill import PlackettLuceModel, BradleyTerryModel, ThurstoneMostellerModel
-from laserskill.models import SM5Game
 import click
 import logging
 import pandas as pd
@@ -30,13 +29,11 @@ import matplotlib
 matplotlib.use("TkAgg")
 import matplotlib.pyplot as plt
 import matplotlib.ticker as mtick
-import math
-import csv
 from data import load_dataset, save_dataset
 from collections import OrderedDict
 from typing import Optional, List
+from laserskill.models import SM5Game
 import optuna
-import time
 
 model_short_names = {
     "ControlModel": "control",
@@ -192,7 +189,7 @@ def optimize_model(model: BaseModel, dataset: list, dataset_name: str, max_iter:
         load_if_exists=True,
         direction="maximize"
     )
-
+    
     study.optimize(
         lambda trial: model.model_performance(dataset, trial),
         n_trials=max_iter,
@@ -210,10 +207,11 @@ def cli():
 
 @cli.command("optimize")
 @click.option("--model", type=click.Choice(["control", "encounter_pl", "encounter_bt", "encounter_tm", "openskill_pl", "openskill_bt", "openskill_tm"]), default="encounter_pl")
-@click.option("--plot", is_flag=True, default=True, help="Plot optimization history")
+@click.option("--plot_off", is_flag=True, default=False, help="Disable plot optimization history")
 @click.option("--dataset", default="loveland_recent6m", help="Dataset to use for optimization, located at datasets/{dataset}.pkl")
 @click.option("--max_iter", default=100, help="Maximum number of iterations for optimization")
-def optimize_command(model: str, plot: bool, dataset: str, max_iter: int = 100):
+def optimize_command(model: str, plot_off: bool, dataset: str, max_iter: int = 100):
+    plot = not plot_off
     if plot:
         plt.ion()
         sns.set_theme(style="darkgrid")
