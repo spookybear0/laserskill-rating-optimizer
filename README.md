@@ -1,4 +1,4 @@
-# Laserforce Rating Optimizer
+# LaserSkill Rating Optimizer
 
 ![build](https://github.com/ucsb-cscs1l-f26/chloe-rating-optimizer/actions/workflows/python-build.yml/badge.svg)
 
@@ -22,9 +22,6 @@ To find the best possible model for [LaserSkill](https://github.com/spookybear0/
 ### Control
 
 The control model serves as a baseline and always predict any team, in a game of two teams, to have a 50% chance of winning. Any model we use must be more accurate than this model to be worth using.
-
-<!--### MVP-->
-<!--### (other new models)>-->
 
 ### OpenSkill
 
@@ -115,13 +112,6 @@ The encounter-based models use OpenSkill as a backend, but also considers every 
 
 ## Planned Features
 
-* Process bigger dataset
 * Compare model speed
-* Optimize win margin parameter
 * Write a paper on results
 * Add helper Jupyter notebooks
-* Create documentation
-
-
-<!--## Specification>
- 

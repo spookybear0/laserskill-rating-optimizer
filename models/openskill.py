@@ -29,7 +29,7 @@ class OpenSkillModel(BaseModel):
             "global": deepcopy(BLANK_RATING_PER_SITE),
         })
 
-        self.model = self.model(beta=self.BETA, tau=self.TAU)
+        self.match_model = self.model(beta=self.BETA, tau=self.TAU)
 
     def rate(self, game: GameData) -> None:
         team1 = []
@@ -49,12 +49,12 @@ class OpenSkillModel(BaseModel):
 
         # update ratings based on the game outcome
         if game.winner == game.team1_enum:
-            new_ratings = self.model.rate([team1, team2], ranks=[0, 1])
+            new_ratings = self.match_model.rate([team1, team2], ranks=[0, 1])
         elif game.winner == game.team2_enum:
-            new_ratings = self.model.rate([team1, team2], ranks=[1, 0])
+            new_ratings = self.match_model.rate([team1, team2], ranks=[1, 0])
         else:
             # if no winner, treat as a tie
-            new_ratings = self.model.rate([team1, team2], ranks=[0, 0])
+            new_ratings = self.match_model.rate([team1, team2], ranks=[0, 0])
 
         # update player ratings
         for i, entity_id in enumerate(game.team1_ids):
